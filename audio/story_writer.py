@@ -523,7 +523,7 @@ PROP_CUE_RE = re.compile(
     r"leav(?:e|es|ing)|pocket\w*|bring(?:s|ing)?|slipped|hung|hang(?:s|ing)?|flar(?:e|es|ed|ing)|fit(?:s|ted)?|"
     r"\bey(?:e|es|ed|ing)\s+(?:the|a|an|his|her|my|their|it)\b|glow\w*|rattl\w*|palm\w*|cradl\w*|"
     r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*|"
-    r"insert\w*|float\w*|glid\w*|sail\w*|balanc\w*)\b",
+    r"insert\w*|float\w*|glid\w*|sail\w*|balanc\w*|sip\w*|drink\w*|eat\w*|took|takes?|taking|broke|break\w*)\b",
     re.I,
 )
 PROP_OFFER_RE = re.compile(
@@ -538,7 +538,7 @@ ACTION_RULES = [
                  r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
     ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slip(?:s|ped|ping)?(?!\s+(?:a|an|the|it|them|her|his|my|our|your|into|onto|inside)))\b"),
     ("shiver", r"\b(shiver(?:ed|ing|s)?|shaking|shook|shakes?|trembl\w*)\b"),
-    ("run", r"\b(run(?:s|ning)?|ran|rush(?:ed|ing)?|raced|sprint(?:ed|ing)?|dash(?:ed|ing)?|hurried|bolted|stormed (?:home|off|away))\b"),
+    ("run", r"\b(run(?:s|ning)?|ran|rush(?:ed|ing)?|raced|sprint(?:ed|ing)?|dash(?:ed|ing)?|hurried|bolted|stormed (?:home|off|away)|burst(?:s|ing)? (?:onto|into|out))\b"),
     ("walk", r"\b(walk(?:ed|ing|s)?|stroll(?:ed|ing)?|strid(?:e|es|ed|ing)|wandered|wandering|hiked|hiking|step(?:s|ped|ping)?|strolling|marched|marching)\b"),
     ("sit", r"\b(sat|sit|sits|sitting|seated)\b"),
     ("hold_up", r"\b(held up|holding up|held it up|lift(?:s|ed|ing)?\s+(?:the|a|an|it|up)\b|rais(?:e|es|ed|ing)?)\b"),
@@ -555,7 +555,8 @@ INTERACTION_VERB_RE = re.compile(
     r"greet(?:s|ed|ing)?|pour(?:s|ed|ing)?|smil(?:e|es|ed|ing) at|nod(?:s|ded|ding)? at|"
     r"grab(?:s|bed|bing)?|reach(?:es|ed|ing)? for|stands? beside|leap(?:s|ed|ing)?|shield(?:s|ed|ing)?|laugh(?:s|ed|ing)? with|"
     r"hand(?:s|ed|ing)?\s+(?:me|him|her|us|them)|gift(?:ed|s|ing)?|ask(?:s|ed|ing)?|join(?:s|ed|ing)?|"
-    r"whisper(?:s|ed|ing)?|panic(?:s|ked|king)?|recall(?:s|ed|ing)?|repl(?:y|ies|ied|ying)|answer(?:s|ed|ing)?)\b",
+    r"whisper(?:s|ed|ing)?|panic(?:s|ked|king)?|recall(?:s|ed|ing)?|repl(?:y|ies|ied|ying)|answer(?:s|ed|ing)?|"
+    r"catch(?:es)?|caught)\b",
     re.I,
 )
 
@@ -789,7 +790,7 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
         after = clean[end0 : end0 + 40]
         if re.match(
             r"^\s*(?:,\s*[^,]{1,22},\s*)?(?:[A-Za-z']+\s+){0,3}(?:is|are|was|were|has|have|had|looks?|seems?|smiles?|laughs?|giggles?|nods?|waves?|"
-            r"asks?|says?|whispers?|shouts?|panics?|stares?|watches?|steps?|walks?|runs?|stands?|sits?|enters?|joins?|offers?|holds?|carries|"
+            r"asks?|says?|whispers?|shouts?|panics?|stares?|watches?|steps?|walks?|runs?|stands?|sits?|enters?|joins?|offers?|holds?|carries|catches?|caught|"
             r"brings?|takes?|grabs?|hugs?|pulls?|picks?|turns?|opens?|closes?|kneels?|falls?|comes?|goes?|follows?|waits?|stays?|feels?|"
             r"recalls?|answers?|replies?)\b",
             after,
