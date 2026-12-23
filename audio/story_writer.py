@@ -518,7 +518,7 @@ SIMILE_RE = re.compile(
 LOCATION_RULES = [
     ("cozy_room", "hearth_side", r"\b(fireplace|hearth|fire crackl\w*|warm fire)\b"),
     ("cozy_room", "table_tea", r"\b(tea table|table|cup of tea)\b"),
-    ("cozy_room", "room_wide", r"\b(cottage room|living room|parlor|kitchen|armchair|indoors|inside the cottage|inside the room|our room|my room)\b"),
+    ("cozy_room", "room_wide", r"\b(cottage room|living room|parlor|kitchen|armchair|indoors|inside the cottage|inside the room|our room|my room|cozy room|the cozy room)\b"),
     ("harbor_street", "lighthouse_view", r"\blighthouses?\b"),
     ("harbor_street", "pier_boat", r"(?<!paper )\b(pier|rowboats?|boats?|dock|moored|mooring|anchor(?:ed)?)\b"),
     ("harbor_street", "harbor_walk", r"\b(harbor lane|harbor street|waterfront lane|waterfront|harbor path)\b"),
@@ -537,23 +537,24 @@ LOCATION_RULES = [
 
 PROP_CUE_RE = re.compile(
     r"\b(clutch\w*|hold(?:s|ing)?|held|carry(?:ing)?|carried|grip(?:s|ping)?|hugg\w*|tuck\w*|kept|keeps?|keeping|"
-    r"lift\w*|rais\w*|offer\w*|hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|flicker\w*|trembl\w*|"
+    r"lift\w*|rais\w*|offer\w*|hand(?:s|ed|ing)?\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|flicker\w*|trembl\w*|"
     r"pick\w*|wav\w*|accepted|shar\w*|sets?|pour\w*|stir\w*|drag\w*|pull(?:s|ed|ing)?|wore|wearing|plac(?:e|es|ed|ing)|read(?:s|ing)?|"
     r"leav(?:e|es|ing)|pocket\w*|bring(?:s|ing)?|slipped|hung|hang(?:s|ing)?|flar(?:e|es|ed|ing)|fit(?:s|ted)?|"
     r"\bey(?:e|es|ed|ing)\s+(?:the|a|an|his|her|my|their|it)\b|glow\w*|rattl\w*|palm\w*|cradl\w*|"
     r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*|"
     r"insert\w*|float\w*|glid\w*|sail\w*|balanc\w*|sip\w*|drink\w*|eat\w*|took|takes?|taking|broke|break\w*|"
+    r"launch\w*|turn(?:s|ed|ing)?\b|"
     r"in\s+(?:(?:my|his|her|their|one|its)\s+)?hands?|hid(?:e|es|ing|den)?|fold\w*|clang\w*|clink\w*|jingl\w*)\b",
     re.I,
 )
 PROP_OFFER_RE = re.compile(
-    r"\b(offer\w*|hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|pass(?:ed|ing)\b|held out|gave|given|slipped\b)",
+    r"\b(offer\w*|hand(?:s|ed|ing)?\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|pass(?:ed|ing)\b|held out|gave|given|slipped\b)",
     re.I,
 )
 
 ACTION_RULES = [
     ("cry_sit", r"\b(cry|cried|crying|sobbing|tears|weeping)\b"),
-    ("handover", r"\b(hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|hand(?:s|ed|ing)?\s+(?:the\s+)?(?:kid|child|boy|girl|neighbor|friend|[A-Z][a-z]+)\b|offers?|offered|offering|passed|passing|extended|"
+    ("handover", r"\b(hand(?:s|ed|ing)?\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|hand(?:s|ed|ing)?\s+(?:the\s+)?(?:kid|child|boy|girl|neighbor|friend|[A-Z][a-z]+)\b|offers?|offered|offering|passed|passing|extended|"
                  r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into))\b|"
                  r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
     ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down)\b"),
@@ -695,6 +696,8 @@ def _subject(text: str, prose: dict, cast: dict, start_role: str | None, fallbac
 def infer_location(clean: str, cur_world: str) -> tuple[str, str] | None:
     """Earliest real (non-simile) location phrase wins; returns (world, scene_base)."""
     low = clean.lower()
+    # Job titles like "harbor keeper" are people, not places.
+    low = re.sub(r"\bharbor[\s-]*(?:keeper|master|folk|worker|family)\b", "keeper", low)
     hits: list[tuple[int, int, str, str]] = []
     for prio, (world, scene, pat) in enumerate(LOCATION_RULES):
         for m in re.finditer(pat, low):
