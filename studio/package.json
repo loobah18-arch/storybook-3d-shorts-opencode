@@ -1,0 +1,18 @@
+{
+  "name": "lantern-story-studio-scene",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/main.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/bundle.js --minify"
+  },
+  "dependencies": {
+    "three": "0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.172.0",
+    "esbuild": "0.24.2",
+    "typescript": "5.7.3"
+  }
+}

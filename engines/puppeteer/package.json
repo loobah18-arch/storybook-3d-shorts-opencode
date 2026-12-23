@@ -1,0 +1,12 @@
+{
+  "name": "lantern-story-studio-puppeteer",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "render": "node render.mjs"
+  },
+  "dependencies": {
+    "puppeteer": "24.2.0"
+  }
+}
