@@ -37,7 +37,7 @@ VALID_SCENES = (
     "room_wide", "hearth_side", "table_tea", "room_window", "room_cu",
     "harbor_wide", "harbor_walk", "pier_boat", "lighthouse_view", "harbor_cu",
 )
-VALID_WHO = ("duo", "hero", "partner", "third", "crowd")
+VALID_WHO = ("duo", "hero", "partner", "third", "crowd", "hero_third", "partner_third")
 VALID_ACTORS = ("hero", "partner", "third")
 VALID_ACTIONS = (
     "idle", "walk", "run", "wave", "sit", "kneel",
@@ -334,6 +334,7 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "Weather: clear, rain, fog, snow, flower petals, falling autumn leaves.\n"
         "Props: lantern, umbrella, letter, flower, teacup, bell, key, book, paper boat, gift box, broom, basket, bread, snowball.\n"
         "FORBIDDEN: hospital, doctor, classroom, car, truck, bus, train, plane, phone, laptop, office, mall, timer.\n"
+        "FILMABLE BEATS (critical): each numbered beat must be ONE concrete moment in ONE of our 4 worlds, naming the place or continuing in the current place, with a clear character ('I'/he/she/a name) doing a visible action and using only listed props. Do NOT mention a place or weather only as a simile (bad: 'like a lighthouse', 'like sunrise over the harbor'); do NOT use abstract ideas or places we cannot film in one scene.\n"
         "STYLE: Short natural American English. Contractions welcome. Real heart and humor. Zero poetic purple prose."
     )
     hint = f"\nExtra hint: {seed_hint}\n" if seed_hint else ""
@@ -434,127 +435,583 @@ Allowed values ONLY:
   forest_trail: forest_wide | forest_walk | forest_pond | forest_log | forest_cu
   cozy_room: room_wide | hearth_side | table_tea | room_window | room_cu
   harbor_street: harbor_wide | harbor_walk | pier_boat | lighthouse_view | harbor_cu
-- who: duo | hero | partner | third | crowd
-- actor: hero | partner | third
-- hero_action / partner_action: idle | walk | run | wave | sit | kneel | handover | hold_up | shiver | cry_sit | cheer | look_back
-- hero_prop / partner_prop: null | letter | umbrella | flower | teacup | bell | key | book | paper_boat | gift_box | lantern | broom | basket | bread | snowball
+- who: duo | hero | partner | third | crowd | hero_third | partner_third
+- actor: hero | partner | third (who performs the beat's main action)
+- hero_action / partner_action / third_action: idle | walk | run | wave | sit | kneel | handover | hold_up | shiver | cry_sit | cheer | look_back
+- hero_prop / partner_prop / third_prop: null | letter | umbrella | flower | teacup | bell | key | book | paper_boat | gift_box | lantern | broom | basket | bread | snowball
 - hero_expr / partner_expr / third_expr: neutral | stern | angry | smirk | grin | laugh | nervous | shock | relief | smile | smile_closed | sad | cry | soft_smile | shy | determined
 - mood: warm | gentle | sad | joy | tense | climax | hope
 - sfx: null | lantern_chime | bell_toll | paper_boat | swing | heartbeat | birds | thunder | door_creak | teacup_clink | hearth_crackle | waves | forest_leaves | footsteps_wood | footsteps_snow | footsteps_stone | whoosh | sparkle
 
 Return ONLY JSON:
-{{"shots":[{{"i":1,"act":1,"light":"morning","weather":"clear","scene":"bridge_wide","who":"duo","actor":"hero","hero_action":"idle","partner_action":"wave","hero_prop":null,"partner_prop":null,"hero_expr":"soft_smile","partner_expr":"smile","third_expr":"soft_smile","mood":"warm","sfx":null}}]}}"""
+{{"shots":[{{"i":1,"act":1,"light":"morning","weather":"clear","scene":"bridge_wide","who":"duo","actor":"hero","hero_action":"idle","partner_action":"wave","third_action":"idle","hero_prop":null,"partner_prop":null,"third_prop":null,"hero_expr":"soft_smile","partner_expr":"smile","third_expr":"soft_smile","mood":"warm","sfx":null}}]}}"""
     return system, user
 
 
 PROP_KEYWORDS = [
     ("lantern", r"\blanterns?\b"),
     ("umbrella", r"\bumbrellas?\b"),
-    ("letter", r"\b(letter|postcard|envelope|note)\b"),
-    ("flower", r"\b(flower|tulip|rose|daisy|blossom)\b"),
-    ("teacup", r"\b(teacup|cup|tea|coffee|cocoa|mug)\b"),
-    ("bell", r"\b(bell|chime)\b"),
+    ("letter", r"\b(letters?|postcards?|envelopes?)\b"),
+    ("flower", r"\b(flowers?|tulips?|roses?|daisies|daisy|blossoms?)\b"),
+    ("teacup", r"\b(teacups?|mugs?|tea|coffee|cocoa)\b"),
+    ("bell", r"\bbells?\b"),
     ("key", r"\bkeys?\b"),
-    ("book", r"\b(book|notebook|journal|diary)\b"),
+    ("book", r"\b(books?|notebooks?|journals?|diaries|diary)\b"),
     ("paper_boat", r"\bpaper boats?\b"),
-    ("gift_box", r"\b(gift|parcel|package)\b"),
-    ("broom", r"\bbroom\b"),
-    ("basket", r"\bbasket\b"),
-    ("bread", r"\b(bread|loaf)\b"),
-    ("snowball", r"\bsnowball\b"),
+    ("gift_box", r"\b(gifts?|parcels?|packages?)\b"),
+    ("broom", r"\bbrooms?\b"),
+    ("basket", r"\bbaskets?\b"),
+    ("bread", r"\b(bread|loaf|loaves|crust|crusts|buns?|slices?)\b"),
+    ("snowball", r"\bsnowballs?\b"),
 ]
 
+HERO_PRO = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|me|my|mine|myself)\b", re.I)
+GROUP_PRO = re.compile(r"\b(?:we|us|our|ours|ourselves|each other)\b", re.I)
+MALE_PRO = re.compile(r"\b(?:he|him|his|himself)\b", re.I)
+FEMALE_PRO = re.compile(r"\b(?:she|her|hers|herself)\b", re.I)
+PREP_BEFORE = re.compile(r"(?:\b(?:beside|next to|with|to|toward|towards|at|for|from|behind|near|around|before|after|over|under|into|onto|across|past|by|against)\s+(?:the\s+|a\s+|an\s+)?)$", re.I)
 
-def apply_consistency(segs: list[dict], prose: dict, pref_weather: str):
+SIMILE_RE = re.compile(
+    r"(?:\b(?:like|as if|as though|as when)\b|\b(?:harder|softer|louder|stronger|faster|quieter|brighter|warmer|colder)\s+than\b|\bmore\b[^.,;!?]{0,25}\bthan\b)[^.,;!?]*",
+    re.I,
+)
+
+LOCATION_RULES = [
+    ("cozy_room", "hearth_side", r"\b(fireplace|hearth|fire crackl\w*|warm fire)\b"),
+    ("cozy_room", "table_tea", r"\b(tea table|table|cup of tea)\b"),
+    ("cozy_room", "room_wide", r"\b(cottage room|living room|parlor|kitchen|armchair|indoors|inside the cottage|inside the room|our room|my room)\b"),
+    ("harbor_street", "lighthouse_view", r"\blighthouses?\b"),
+    ("harbor_street", "pier_boat", r"(?<!paper )\b(pier|rowboats?|boats?|dock|moored|mooring|anchor(?:ed)?)\b"),
+    ("harbor_street", "harbor_walk", r"\b(harbor lane|harbor street|waterfront lane|waterfront|harbor path)\b"),
+    ("harbor_street", "harbor_wide", r"\b(harbor|harbour|sea wall|the bay|across the bay|harborfront|waterfront)\b"),
+    ("forest_trail", "forest_log", r"\b(mossy (?:wooden )?log|fallen log|log seat|the log)\b"),
+    ("forest_trail", "forest_pond", r"\b(pond)\b"),
+    ("forest_trail", "forest_walk", r"\b(forest trail|forest path|trail|hiking|hiked|path through the (?:woods|forest))\b"),
+    ("forest_trail", "forest_wide", r"\b(forest|woods|pine trees|oaks|pines|treeline|tree line)\b"),
+    ("bridge_town", "tower_balcony", r"\b(tower top|tower balcony|balcony of the tower|on the balcony|the balcony)\b"),
+    ("bridge_town", "swing_park", r"\b(park swing|swings?|in the park|the park|playground)\b"),
+    ("bridge_town", "town_square", r"\b(town square|market square|fountain|cobblestone square)\b"),
+    ("bridge_town", "river_view", r"\b(riverbank|river bank|river's edge|river|water's edge)\b"),
+    ("bridge_town", "town_square", r"\b(cobbles?|cobblestones?|stone square|town street)\b"),
+    ("bridge_town", "bridge_wide", r"\b(bridge town|old bridge|chain bridge|bridge|wooden planks|planks|railing|archway|bridge towers?)\b"),
+]
+
+PROP_CUE_RE = re.compile(
+    r"\b(clutch\w*|hold(?:s|ing)?|held|carry(?:ing)?|carried|grip(?:s|ping)?|hugg\w*|tuck\w*|kept|keeps?|keeping|"
+    r"lift\w*|rais\w*|offer\w*|hand(?:ed|ing|s)?|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|"
+    r"pick\w*|wav\w*|accepted|shar\w*|sets?|poured|pouring|wore|wearing|"
+    r"toss\w*|shown|showed)\b",
+    re.I,
+)
+
+ACTION_RULES = [
+    ("cry_sit", r"\b(cry|cried|crying|sobbing|tears|weeping)\b"),
+    ("handover", r"\b(hand(?:ed|ing)?|offers?|offered|offering|passed|passing|extended|"
+                 r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into)|tucked .{0,30}? into)\b|"
+                 r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
+    ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slipped)\b"),
+    ("shiver", r"\b(shiver(?:ed|ing|s)?|shaking|shook)\b"),
+    ("run", r"\b(ran|running|rushed|rushing|raced|sprinted|dashed|dashing|hurried|bolted|stormed (?:home|off|away))\b"),
+    ("walk", r"\b(walk(?:ed|ing|s)?|stroll(?:ed|ing)?|wandered|wandering|hiked|hiking|stepped|stepping|marched|marching)\b"),
+    ("sit", r"\b(sat|sitting|seated)\b"),
+    ("hold_up", r"\b(held up|holding up|held it up|raised|lifted)\b"),
+    ("wave", r"\b(wav(?:ed|ing)|beckon(?:ed|ing)?)\b"),
+    ("look_back", r"\b(look(?:ed|ing)? back|glanc(?:ed|ing) back|turn(?:ed|ing) back)\b"),
+    ("cheer", r"\b(cheer(?:ed|ing)?|laugh(?:ed|ing)?|giggl(?:ed|ing)|pushed each other|swung|joked)\b"),
+]
+
+INTERACTION_VERB_RE = re.compile(
+    r"\b(handed|handing|offered|offering|gave|giving|passed|passing|held|holding|hugged|hugging|nudged|pushed|"
+    r"showed|showing|told|asked|shared|sharing|waved to|waved at|smiled at|looked at|glanced at|watched|noticed|saw|"
+    r"sat beside|stood beside|waited with|walked with|reached for|pulled|took|tossed to|accepted)\b",
+    re.I,
+)
+
+ROLE_ALIASES = [
+    ("partner", r"\bbell[\s-]?keepers?\b|\bbaker\b|\bcarpenter\b|\bbook[\s-]?lover\b"),
+]
+
+AMBIGUOUS_WORDS = {"rose", "grace", "hope", "june", "may", "mark", "frank", "max", "ben", "sam", "jack", "charlie", "eli"}
+
+
+def strip_figurative(text: str) -> str:
+    text = (text.replace("\u2011", "-").replace("\u2010", "-").replace("\u2013", "-")
+                .replace("\u2014", "-").replace("\u2019", "'").replace("\u2018", "'"))
+    out = SIMILE_RE.sub(" ", text)
+    # "than the waves against the pier" comparisons without -er adjective
+    out = re.sub(r"\bthan\s+(?:the|a|an)\b[^.,;!?]*", " ", out, flags=re.I)
+    return out
+
+
+def _name_re(name: str) -> str:
+    nm = name.strip().lower()
+    if nm in AMBIGUOUS_WORDS:
+        return rf"\b{re.escape(nm)}\b"
+    return rf"\b{re.escape(nm)}\b"
+
+
+def _role_names(prose: dict) -> dict[str, str]:
+    return {role: prose["names"][i].strip() for i, role in enumerate(("hero", "partner", "third"))}
+
+
+def _mentions(text: str, prose: dict, cast: dict, start_role: str | None = None) -> list[tuple[int, str, int]]:
+    """Return ordered character mentions as (pos, role, end_pos), resolving pronouns against gender + nearest prior mention."""
+    names = _role_names(prose)
+    genders = {role: (cast.get(role) or {}).get("gender", "neutral") for role in ("hero", "partner", "third")}
+    raw: list[tuple[int, str, str]] = []  # (pos, kind, payload)
+    for role in ("hero", "partner", "third"):
+        nm = names[role].lower()
+        if not nm:
+            continue
+        for m in re.finditer(_name_re(nm), text, re.I):
+            raw.append((m.start(), "role", role))
+    for role, pat in ROLE_ALIASES:
+        for m in re.finditer(pat, text, re.I):
+            raw.append((m.start(), "role", role))
+    for m in HERO_PRO.finditer(text):
+        raw.append((m.start(), "role", "hero"))
+    for m in GROUP_PRO.finditer(text):
+        raw.append((m.start(), "group", m.group(0).lower()))
+    for m in MALE_PRO.finditer(text):
+        raw.append((m.start(), "pron", "male"))
+    for m in FEMALE_PRO.finditer(text):
+        raw.append((m.start(), "pron", "female"))
+    raw.sort(key=lambda x: x[0])
+
+    # nearest previously seen role across segments (start_role) for ambiguous pronouns
+    recent = start_role
+    mentions: list[tuple[int, str, int]] = []
+    last_other: str | None = None
+    for pos, kind, payload in raw:
+        if kind == "role":
+            role = payload
+            # ignore "her" being both FEMALE_PRO and inside name? already distinct regex
+            mentions.append((pos, role, pos + 1))
+            last_other = role
+            if role in ("partner", "third"):
+                recent = role
+        elif kind == "group":
+            mentions.append((pos, "hero", pos + 1))
+            if payload in ("we", "us", "our", "ours", "ourselves", "each other"):
+                mentions.append((pos + 1, "partner", pos + 2))
+        else:
+            want = payload
+            cands = [r for r in ("partner", "third") if genders.get(r) == want]
+            if len(cands) == 1:
+                role = cands[0]
+            elif cands and last_other in cands:
+                role = last_other
+            elif cands:
+                role = cands[0]
+            elif last_other:
+                role = last_other
+            else:
+                role = "partner"
+            mentions.append((pos, role, pos + 1))
+            recent = role
+            last_other = role
+    mentions.sort(key=lambda x: x[0])
+    return mentions
+
+
+def _subject(text: str, prose: dict, cast: dict, start_role: str | None, fallback: str) -> str:
+    mentions = _mentions(text, prose, cast, start_role)
+    for pos, role, _ in mentions:
+        before = text[max(0, pos - 22) : pos]
+        if PREP_BEFORE.search(before):
+            continue
+        return role
+    return fallback
+
+
+def infer_location(clean: str, cur_world: str) -> tuple[str, str] | None:
+    """Earliest real (non-simile) location phrase wins; returns (world, scene_base)."""
+    low = clean.lower()
+    hits: list[tuple[int, int, str, str]] = []
+    for prio, (world, scene, pat) in enumerate(LOCATION_RULES):
+        for m in re.finditer(pat, low):
+            hits.append((m.start(), prio, world, scene))
+    # window only counts when someone is at/through it, not when thunder rattles the panes
+    win_re = re.compile(
+        r"\b(?:at|by|beside|from|through|near|looking out(?: of)?|staring out(?: of)?|gazing out(?: of)?)\s+"
+        r"(?:the\s+|a\s+|an\s+)?(?:glowing\s+|arched\s+|cottage\s+|town\s+|small\s+)?window\b|"
+        r"\bwindow\s+(?:frame|sill|seat)\b",
+        re.I,
+    )
+    for m in win_re.finditer(low):
+        if re.search(r"\bcottage window\b|\btown window\b", low[max(0, m.start() - 8) : m.end()]):
+            hits.append((m.start(), 5, "bridge_town", "town_window"))
+        else:
+            w = "cozy_room" if cur_world == "cozy_room" else "bridge_town"
+            hits.append((m.start(), 5, w, "room_window" if w == "cozy_room" else "town_window"))
+    # cobbles belong to whichever street world is active (harbor stays harbor, otherwise bridge town)
+    for m in re.finditer(r"\b(cobbles?|cobblestones?)\b", low):
+        if cur_world == "harbor_street":
+            hits.append((m.start(), 4, "harbor_street", "harbor_walk"))
+        else:
+            hits.append((m.start(), 4, "bridge_town", "town_square"))
+    # "icy water" / "the water" stays in the active water world
+    for m in re.finditer(r"\b(icy water|water's edge|the water)\b", low):
+        if cur_world == "harbor_street":
+            hits.append((m.start(), 4, "harbor_street", "harbor_wide"))
+        elif cur_world == "bridge_town":
+            hits.append((m.start(), 4, "bridge_town", "river_view"))
+    if not hits:
+        return None
+    hits.sort(key=lambda h: (h[0], h[1]))
+    world = hits[0][2]
+    same = [h for h in hits if h[2] == world]
+    generic = {"room_wide", "forest_wide", "harbor_wide"}
+    specific = [h for h in same if h[3] not in generic]
+    pool = specific or same
+    pool.sort(key=lambda h: (h[0], h[1]))
+    return pool[0][2], pool[0][3]
+
+
+def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_role: str | None) -> str:
+    names = _role_names(prose)
+    txt = " ".join([text, clean])
+    mentions = _mentions(txt, prose, cast, start_role)
+    present = {role for _, role, _ in mentions}
+    # "I" is always the hero, so ignore "her/his" self references if mis-resolved
+    gm = GROUP_PRO.search(clean)
+    first_actor_m = re.search(
+        rf"\b(?:{re.escape(names['hero'].lower())}|{re.escape(names['partner'].lower())}|{re.escape(names['third'].lower())}|"
+        r"i|me|my|he|him|his|she|her|hers)\b",
+        clean,
+        re.I,
+    )
+    group_leads = bool(gm) and (first_actor_m is None or gm.start() <= first_actor_m.start())
+    group_active = group_leads or bool(
+        re.search(
+            r"(?<!where )(?<!when )(?<!that )(?<!remembering )(?<!reminding )\b(?:we|us|our)\s+"
+            r"(?:walked|sat|stood|laughed|shared|watched|ran|went|held|hugged|smiled|stayed|waited|talked|joked|pushed|swung|both)\b",
+            clean,
+            re.I,
+        )
+    )
+    parts: set[str] = {actor}
+    if group_active:
+        parts |= {"hero", "partner"}
+        if "third" in present and re.search(rf"\b{re.escape(names['third'].lower())}\b", clean, re.I):
+            parts.add("third")
+    else:
+        # direct interaction adds the other participant on screen
+        for m in INTERACTION_VERB_RE.finditer(clean):
+            tail = clean[m.end() : m.end() + 55]
+            tail = re.split(r"[,.;!?]", tail, maxsplit=1)[0]
+            for pos, role, _ in _mentions(tail, prose, cast, actor):
+                if role != actor and pos <= 45:
+                    parts.add(role)
+        # "Beside him, little Mara ..." / "with her" adds the companion explicitly
+        for m in re.finditer(r"\b(?:beside|next to|with|alongside)\s+(him|her|me|them)\b", clean, re.I):
+            pr = m.group(1).lower()
+            if pr == "me":
+                parts.add("hero")
+            elif pr == "him":
+                cands = [r for r in ("partner", "third") if (cast.get(r) or {}).get("gender") == "male"]
+                parts.add(cands[0] if len(cands) == 1 else "partner")
+            elif pr == "her":
+                cands = [r for r in ("partner", "third") if (cast.get(r) or {}).get("gender") == "female"]
+                parts.add(cands[0] if len(cands) == 1 else "third")
+            else:
+                parts |= {"partner", "third"}
+    parts = {p for p in parts if p in ("hero", "partner", "third")}
+    if actor not in parts:
+        parts.add(actor)
+    key = tuple(sorted(parts))
+    return {
+        ("hero",): "hero",
+        ("partner",): "partner",
+        ("third",): "third",
+        ("hero", "partner"): "duo",
+        ("hero", "third"): "hero_third",
+        ("partner", "third"): "partner_third",
+        ("hero", "partner", "third"): "crowd",
+    }.get(key, actor)
+
+
+def parse_action(clean: str) -> str:
+    for action, pat in ACTION_RULES:
+        if re.search(pat, clean, re.I):
+            return action
+    return "idle"
+
+
+def _prop_owner(prop_text: str, pos: int, prose: dict, cast: dict, actor: str, start_role: str | None) -> tuple[str, bool]:
+    window = prop_text[max(0, pos - 55) : pos]
+    mentions = _mentions(window, prose, cast, start_role)
+    owner = actor
+    if mentions:
+        _, role, _ = mentions[-1]
+        owner = role
+    # possessive directly attached to the prop (Mara's lantern / her book / the bell-keeper's lantern)
+    pron_poss = bool(re.search(r"\b(?:his|her|my|our|their)\s+(?:\w+\s+){0,2}$", window, re.I))
+    name_poss = bool(re.search(r"(?:'s)\s*(?:\w+\s+){0,2}$", window, re.I)) and bool(mentions)
+    possessive = pron_poss or name_poss
+    return owner, possessive
+
+
+def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str | None) -> dict[str, str]:
+    """Map role -> prop for props explicitly held/used in this beat."""
+    low = text.lower()
+    prop_text = re.sub(r"\bbell[\s-]*keepers?\b", "bellkeeper", low)
+    found: dict[str, list[tuple[int, str]]] = {}
+    for prop, pat in PROP_KEYWORDS:
+        for m in re.finditer(pat, prop_text):
+            if re.search(r"\b(no|never|without|nothing|empty)\s+(?:a\s+|an\s+|the\s+)?$", prop_text[max(0, m.start() - 18) : m.start()]):
+                continue
+            around = prop_text[max(0, m.start() - 42) : min(len(prop_text), m.end() + 28)]
+            owner, possessive = _prop_owner(prop_text, m.start(), prose, cast, actor, start_role)
+            cue_hit = bool(PROP_CUE_RE.search(around)) or bool(re.search(r"\bslipped\b.{0,25}\b(?:toward|to)\b", around))
+            has_cue = cue_hit or possessive
+            if not has_cue:
+                continue
+            score = (2 if possessive else 0) + (2 if cue_hit else 0)
+            found.setdefault(owner, []).append((score, prop))
+    result: dict[str, str] = {}
+    for role, items in found.items():
+        items.sort(key=lambda x: (-x[0],))
+        result[role] = items[0][1]
+    return result
+
+
+def _choose_scene(clean: str, text_low: str, loc: tuple[str, str] | None, cur_world: str, who: str,
+                  actor: str, action: str, prev_scene: str, prev_world: str, prev_had_loc: bool = False) -> tuple[str, str]:
+    if loc:
+        world, base = loc
+        scene = base
+        if base == "bridge_wide":
+            if action == "run" and actor == "hero":
+                scene = "bridge_run"
+            else:
+                scene = "duo_bridge" if prev_scene in ("bridge_wide", "duo_bridge") else "bridge_wide"
+        elif base == "forest_walk":
+            scene = "forest_walk" if action in ("walk", "run") else "forest_wide"
+        elif base == "harbor_walk":
+            scene = "harbor_walk" if action in ("walk", "run") else "harbor_wide"
+        elif base == "forest_wide" and action in ("walk", "run"):
+            scene = "forest_walk"
+        return scene_world(scene), scene
+
+    # No explicit new place: stay in the same world and pick a matching shot type.
+    single = who in ("hero", "partner", "third")
+    if action in ("walk", "run") and cur_world == "forest_trail":
+        return cur_world, "forest_walk"
+    if action in ("walk", "run") and cur_world == "harbor_street":
+        return cur_world, "harbor_walk"
+    if action == "run" and cur_world == "bridge_town" and actor == "hero":
+        return cur_world, "bridge_run"
+    rooted = {"pier_boat", "river_view", "swing_park", "forest_pond", "forest_log", "hearth_side",
+              "table_tea", "room_window", "town_window", "tower_balcony", "lighthouse_view", "town_square"}
+    if prev_had_loc and prev_scene in rooted and prev_world == cur_world:
+        return cur_world, prev_scene
+    if single:
+        close = {
+            "bridge_town": "hero_cu" if actor == "hero" else "partner_cu",
+            "forest_trail": "forest_cu",
+            "cozy_room": "room_cu",
+            "harbor_street": "harbor_cu",
+        }[cur_world]
+        return cur_world, close
+    wide = {
+        "bridge_town": "bridge_wide" if prev_scene != "bridge_wide" else "duo_bridge",
+        "forest_trail": "forest_wide",
+        "cozy_room": "room_wide",
+        "harbor_street": "harbor_wide",
+    }[cur_world]
+    if cur_world == "bridge_town":
+        wide = "duo_bridge" if prev_scene in ("bridge_wide", "duo_bridge") else "bridge_wide"
+    return cur_world, wide
+
+
+WHO_ROLES = {
+    "duo": {"hero", "partner"},
+    "hero": {"hero"},
+    "partner": {"partner"},
+    "third": {"third"},
+    "crowd": {"hero", "partner", "third"},
+    "hero_third": {"hero", "third"},
+    "partner_third": {"partner", "third"},
+}
+
+
+def _time_word(txt: str, word_pat: str) -> bool:
+    for m in re.finditer(word_pat, txt, re.I):
+        before = txt[max(0, m.start() - 12) : m.start()]
+        if re.search(r"\b(?:after|before|until|since)\s+$", before):
+            continue
+        return True
+    return False
+
+
+def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: dict | None = None):
     n = len(segs)
-    names_low = [nm.lower() for nm in prose["names"]]
+    if cast is None:
+        cast = {role: {"gender": prose["genders"][i]} for i, role in enumerate(("hero", "partner", "third"))}
+    cur_world = "bridge_town"
+    cur_weather = "clear"
+    recent: str | None = None
+    prev_actor, prev_who, prev_scene = "hero", "duo", ""
+    prev_had_loc = False
+    prev_rooted = False
+    last_props: dict[str, str] = {}
+
     for i, s in enumerate(segs):
-        txt = s["text"].lower()
-        # 1. Props mentioned appear in hand
-        for prop_name, pat in PROP_KEYWORDS:
-            if re.search(pat, txt):
-                if re.search(rf"\b(no|never|without)\s+(a|an|the)?\s*{prop_name}\b", txt):
-                    continue
-                if names_low[1] in txt and names_low[0] not in txt:
-                    s["partner_prop"], s["hero_prop"] = prop_name, None
-                else:
-                    s["hero_prop"], s["partner_prop"] = prop_name, None
-                if prop_name == "bell" and not s.get("sfx"):
-                    s["sfx"] = "bell_toll"
-                elif prop_name == "teacup" and not s.get("sfx"):
-                    s["sfx"] = "teacup_clink"
-                elif prop_name == "lantern" and not s.get("sfx"):
-                    s["sfx"] = "lantern_chime"
-                break
+        original = s["text"]
+        clean = strip_figurative(original)
+        txt = clean.lower()
+        recent_before = recent
+        mentions = _mentions(clean, prose, cast, recent_before)
+        for _, role, _ in mentions:
+            if role in ("partner", "third"):
+                recent = role
 
-        # 2. Weather matches words
-        if re.search(r"\b(rain|raining|downpour|storm|thunder|drenched|soaked)\b", txt):
-            s["weather"], s["rain"] = "rain", True
-            if re.search(r"\bthunder|lightning\b", txt):
-                s["thunder"], s["sfx"] = True, "thunder"
-        elif re.search(r"\b(snow|snowing|snowstorm|snowflake|frost)\b", txt):
-            s["weather"], s["rain"] = "snow", False
-            if s["light"] in ("day", "morning"):
-                s["light"] = "snowy"
+        loc = infer_location(clean, cur_world)
+        if mentions:
+            actor = _subject(clean, prose, cast, recent_before, prev_actor)
+            who = _who_for(original, clean, actor, prose, cast, recent_before)
+        else:
+            actor, who = prev_actor, (prev_who or "duo")
+        if actor not in WHO_ROLES.get(who, {"hero", "partner"}):
+            who = actor
+        action = parse_action(clean)
+
+        world, scene = _choose_scene(clean, txt, loc, cur_world, who, actor, action, prev_scene, cur_world, prev_rooted)
+        # keep motion continuity for beats describing the run itself ("footsteps splashed...")
+        if loc is None and action == "idle" and prev_scene == "bridge_run" and actor == "hero" and re.search(
+            r"\b(footsteps?|splash\w*|puddle\w*|pounded|pounding)\b", txt
+        ):
+            scene, action, world = "bridge_run", "run", "bridge_town"
+        s["world"], s["scene"] = world, scene
+        cur_world = world
+
+        # Light: trust explicit narration cues, otherwise keep the director's time-of-day arc
+        light = s.get("light") if s.get("light") in VALID_LIGHTS else "day"
+        if _time_word(txt, r"\bmorning\b"):
+            light = "morning"
+        if re.search(r"\b(dusk|evening|twilight|sunset)\b", txt):
+            light = "dusk"
+        if _time_word(txt, r"\b(dawn|daybreak|first light)\b") or _time_word(txt, r"\bsunrise\b"):
+            light = "sunrise"
+        if re.search(r"\b(thunder|lightning|storm clouds|wind howled|howled|gust|shattered)\b", txt):
+            light = "storm"
+
+        # Weather: only show what the narration says/keeps; never flip rain<->snow randomly
+        weather = cur_weather
+        snow_hit = bool(re.search(r"\b(snow|snowing|snowflakes?|snowstorm|frost)\b", txt)) and not re.search(
+            r"\b(melt|melted|melting)\b", txt
+        )
+        rain_hit = bool(re.search(r"\b(rain|raining|downpour|drenched|soaked|puddles?|drizzle|storm clouds)\b", txt))
+        if snow_hit:
+            weather = "snow"
+        elif rain_hit:
+            weather = "rain"
         elif re.search(r"\b(fog|foggy|mist|misty)\b", txt):
-            s["weather"], s["rain"] = "fog", False
-        elif re.search(r"\b(petal|petals)\b", txt):
-            s["weather"], s["rain"] = "petals", False
-        elif re.search(r"\b(autumn leaves|falling leaves|leaves fell)\b", txt):
-            s["weather"], s["rain"] = "leaves", False
+            weather = "fog"
+        elif re.search(r"\b(petals?)\b", txt):
+            weather = "petals"
+        elif re.search(r"\b(autumn leaves|falling leaves|leaves fell|leaves drifting|leaves are falling)\b", txt):
+            weather = "leaves"
+        if weather == "snow" and light in ("morning", "day"):
+            light = "snowy"
+        if re.search(r"\b(thunder|lightning)\b", txt):
+            light = "storm"
+            weather = "snow" if snow_hit else "rain"
+        if light == "sunrise" and i < n - 1 and not (
+            _time_word(txt, r"\b(dawn|daybreak|first light)\b") or _time_word(txt, r"\bsunrise\b")
+        ):
+            light = "golden"
+        if light == "sunrise" and weather in ("rain", "snow", "fog"):
+            weather = "clear"
+        cur_weather = weather
+        s["light"], s["weather"] = light, weather
 
-        # 3. World/place words match exact 3D scene!
-        if re.search(r"\b(fireplace|hearth|fire crackl|warm fire|cottage room|living room|inside the cottage)\b", txt):
-            s["scene"] = "hearth_side"
-            s["sfx"] = s["sfx"] or "hearth_crackle"
-        elif re.search(r"\b(table|teacup|tea)\b", txt) and re.search(r"\b(inside|room|chair|warm)\b", txt):
-            s["scene"] = "table_tea"
-            s["sfx"] = s["sfx"] or "teacup_clink"
-        elif re.search(r"\b(lighthouse)\b", txt):
-            s["scene"] = "lighthouse_view"
-            s["sfx"] = s["sfx"] or "waves"
-        elif re.search(r"\b(pier|rowboat|harbor|bay|sea wall|dock)\b", txt):
-            s["scene"] = "pier_boat" if re.search(r"\b(boat|rowboat|pier|dock)\b", txt) else "harbor_wide"
-            s["sfx"] = s["sfx"] or "waves"
-        elif re.search(r"\b(mossy log|fallen log)\b", txt):
-            s["scene"] = "forest_log"
-            s["sfx"] = s["sfx"] or "forest_leaves"
-        elif re.search(r"\b(pond)\b", txt):
-            s["scene"] = "forest_pond"
-            s["sfx"] = s["sfx"] or "forest_leaves"
-        elif re.search(r"\b(forest|pine trail|woods|trail)\b", txt) and not s["scene"].startswith("forest_"):
-            s["scene"] = "forest_walk" if re.search(r"\b(walk|walked|walking|path)\b", txt) else "forest_wide"
-            s["sfx"] = s["sfx"] or "forest_leaves"
-        elif re.search(r"\bswing\b", txt):
-            s["scene"], s["sfx"] = "swing_park", "swing"
-        elif re.search(r"\b(balcony|tower top)\b", txt) and i < n - 1:
-            s["scene"] = "tower_balcony"
-        elif re.search(r"\bwindow\b", txt) and i < n - 1:
-            s["scene"] = "room_window" if s["scene"].startswith("room_") or s["scene"] in ("hearth_side", "table_tea") else "town_window"
-        elif re.search(r"\b(ran|raced|sprinted|dashed)\b", txt) and s["world"] == "bridge_town":
-            s["scene"] = "bridge_run"
-            s["hero_action"] = "run"
-            s["sfx"] = "footsteps_wood"
+        # Props: only what a visible character is actually holding/using in this beat
+        props = _find_props(clean, prose, cast, actor, recent_before)
+        if not props and action in ("handover", "hold_up") and re.search(r"\b(it|its|half|that|this)\b", txt):
+            if last_props.get(actor):
+                props[actor] = last_props[actor]
+        visible_roles = WHO_ROLES.get(who, {"hero", "partner"})
+        for role in list(props):
+            if role not in visible_roles:
+                if actor not in props:
+                    props[actor] = props.pop(role)
+                else:
+                    props.pop(role)
+        last_props = dict(props)
 
-        s["world"] = scene_world(s["scene"])
+        actions = {"hero": "idle", "partner": "idle", "third": "idle"}
+        actions[actor] = action
+        if scene == "swing_park":
+            if actions[actor] == "idle":
+                actions[actor] = "cheer"
+            if actions[actor] == "cheer":
+                for role in visible_roles:
+                    if actions[role] == "idle":
+                        actions[role] = "cheer"
+        if scene == "forest_log" and actions[actor] == "idle":
+            actions[actor] = "sit"
 
-        # 4. Mood-safe expressions
-        if re.search(r"\b(cry|crying|cried|tears?|alone|sorry|shiver|hurt|regret|lost|missed)\b", txt):
+        s["who"], s["actor"] = who, actor
+        s["hero_action"], s["partner_action"], s["third_action"] = actions["hero"], actions["partner"], actions["third"]
+        s["hero_prop"] = props.get("hero")
+        s["partner_prop"] = props.get("partner")
+        s["third_prop"] = props.get("third")
+
+        # Mood-safe expressions
+        if action == "cry_sit" or re.search(r"\b(cry|crying|cried|tears?|alone|sorry|hurt|regret|lost|missed|awful|broke|broken)\b", txt):
             s["mood"] = "sad"
-            if s["hero_expr"] in ("laugh", "grin", "smirk", "smile"):
-                s["hero_expr"] = "sad"
-            if s["partner_expr"] in ("laugh", "grin", "smirk", "smile"):
-                s["partner_expr"] = "cry" if s["scene"] == "partner_alone" else "sad"
-        elif re.search(r"\b(storm|thunder|scared|panic|danger|shout|raced|slipped)\b", txt) and s["mood"] not in ("joy", "hope", "climax"):
+            for role in ("hero", "partner", "third"):
+                if s.get(f"{role}_expr") in ("laugh", "grin", "smirk", "smile"):
+                    s[f"{role}_expr"] = "sad"
+            if actor == "partner" or (s.get("partner_expr") == "smile"):
+                pass
+        elif re.search(r"\b(storm|thunder|scared|panic|danger|shout|raced|slipped|shattered|warning|pounding)\b", txt) and s.get("mood") not in ("joy", "hope", "climax"):
             s["mood"] = "tense"
-            if s["hero_expr"] in ("laugh", "grin", "smirk"):
-                s["hero_expr"] = "nervous"
+            for role in ("hero", "partner", "third"):
+                if s.get(f"{role}_expr") in ("laugh", "grin", "smirk"):
+                    s[f"{role}_expr"] = "nervous"
+        if re.search(r"\b(laugh\w*|giggl\w*|grin\w*)\b", txt) and s.get("mood") != "sad":
+            s[f"{actor}_expr"] = "laugh"
+            if s.get("mood") in ("sad", "tense"):
+                s["mood"] = "joy"
+        elif re.search(r"\b(shock\w*|surpris\w*|stunned|startled)\b", txt):
+            s[f"{actor}_expr"] = "shock"
+        elif re.search(r"\b(stern|grumpy|scowl\w*|frown\w*|strict|guardianship|muttered)\b", txt):
+            s[f"{actor}_expr"] = "stern"
+        # SFX tied to props, weather and location
+        sfx = s.get("sfx") if s.get("sfx") in VALID_SFX else None
+        if any(p == "bell" for p in props.values()):
+            sfx = "bell_toll"
+        elif any(p == "teacup" for p in props.values()):
+            sfx = sfx or "teacup_clink"
+        elif any(p == "lantern" for p in props.values()):
+            sfx = sfx or "lantern_chime"
+        elif any(p == "paper_boat" for p in props.values()):
+            sfx = sfx or "paper_boat"
+        if re.search(r"\bthunder|lightning\b", txt):
+            sfx = "thunder"
+        if not sfx:
+            if scene == "hearth_side":
+                sfx = "hearth_crackle"
+            elif scene in ("pier_boat", "harbor_wide", "lighthouse_view"):
+                sfx = "waves"
+            elif scene.startswith("forest_") or scene == "forest_walk":
+                sfx = "forest_leaves"
+            elif scene == "swing_park":
+                sfx = "swing"
+            elif action in ("walk", "run"):
+                sfx = "footsteps_snow" if weather == "snow" else "footsteps_wood" if world == "bridge_town" else "footsteps_stone"
+        s["sfx"] = sfx
+        s["thunder"] = bool(re.search(r"\bthunder|lightning\b", txt))
+        s["rain"] = weather == "rain"
 
-        # 5. Expressive pacing
-        if s["scene"] == "bridge_run":
+        # Expressive pacing
+        if scene == "bridge_run":
             s["rate"], s["pitch"], s["pause_after"] = "+12%", "-1Hz", 0.30
             s["sfx"] = s["sfx"] or "heartbeat"
-        elif s["scene"] == "climax_moment":
+        elif scene == "climax_moment":
             s["rate"], s["pitch"], s["pause_after"] = "+1%", "-2Hz", 0.78
             s["sfx"] = s["sfx"] or "sparkle"
         elif s["mood"] == "sad":
@@ -568,30 +1025,34 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str):
         else:
             s["rate"], s["pitch"], s["pause_after"] = "+5%", "-1Hz", 0.44
 
-        # Surface-matched footsteps when walking/running
-        if s["hero_action"] in ("walk", "run") and not s.get("sfx"):
-            s["sfx"] = "footsteps_snow" if s["weather"] == "snow" else "footsteps_wood" if s["world"] == "bridge_town" else "footsteps_stone"
+        prev_actor, prev_who, prev_scene = actor, who, scene
+        prev_had_loc = loc is not None
+        rooted_scenes = {"pier_boat", "river_view", "swing_park", "forest_pond", "forest_log", "hearth_side",
+                         "table_tea", "room_window", "town_window", "tower_balcony", "lighthouse_view", "town_square"}
+        prev_rooted = scene in rooted_scenes and (loc is not None or prev_rooted)
 
-        if s["light"] == "sunrise":
-            s["rain"], s["thunder"] = False, False
-            if s["weather"] == "rain":
-                s["weather"] = "clear"
-
-    # Anti-repeat scene guard (never 3 identical cameras back to back)
-    alts = ["duo_bridge", "hero_cu", "partner_cu", "bridge_wide", "town_square"]
-    for i in range(2, n - 1):
-        if segs[i]["scene"] == segs[i - 1]["scene"] == segs[i - 2]["scene"]:
-            segs[i]["scene"] = alts[i % len(alts)]
-            segs[i]["world"] = scene_world(segs[i]["scene"])
-
-    segs[-1]["light"] = "sunrise"
-    segs[-1]["scene"] = "sunrise_wide"
-    segs[-1]["world"] = "bridge_town"
-    segs[-1]["mood"] = "hope"
-    segs[-1]["rain"] = False
-    segs[-1]["thunder"] = False
-    segs[-1]["sfx"] = "birds"
-    segs[-1]["rate"], segs[-1]["pitch"], segs[-1]["pause_after"] = "+3%", "-1Hz", 0.85
+    # Final beat: sunrise in the world the story actually ended in (never teleport worlds)
+    last = segs[-1]
+    last["light"] = "sunrise"
+    last["weather"] = "clear"
+    last["rain"], last["thunder"] = False, False
+    last["sfx"] = "birds"
+    last["mood"] = "hope"
+    last["rate"], last["pitch"], last["pause_after"] = "+3%", "-1Hz", 0.85
+    final_world = last["world"]
+    last["scene"] = {
+        "bridge_town": "sunrise_wide",
+        "forest_trail": "forest_wide",
+        "cozy_room": "room_window",
+        "harbor_street": "harbor_wide",
+    }[final_world]
+    if last["who"] not in ("crowd",):
+        last["who"] = "duo"
+        if last["actor"] == "third":
+            last["actor"] = "hero"
+        last["third_prop"] = None
+    last["hero_action"], last["partner_action"] = "idle", "idle"
+    last["third_action"] = "idle"
 
 
 def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, pref_weather: str, rng: random.Random) -> dict:
@@ -601,9 +1062,20 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
     for idx, beat in enumerate(prose["beats"]):
         rs = raw_shots[idx] if idx < len(raw_shots) and isinstance(raw_shots[idx], dict) else {}
         act = max(1, min(6, int(rs.get("act") or (1 + idx * 6 // n))))
-        def_light = "morning" if act == 1 else "day" if act == 2 else "golden" if act <= 4 else "storm" if act == 5 else "sunrise"
+        if idx < 4:
+            def_light = "morning"
+        elif idx < 8:
+            def_light = "day"
+        elif idx < 15:
+            def_light = "golden"
+        elif idx < 18:
+            def_light = "storm"
+        elif idx < n - 1:
+            def_light = "golden"
+        else:
+            def_light = "sunrise"
         light = rs.get("light") if rs.get("light") in VALID_LIGHTS else def_light
-        weather = rs.get("weather") if rs.get("weather") in VALID_WEATHERS else (pref_weather if light == "storm" else "clear")
+        weather = rs.get("weather") if rs.get("weather") in VALID_WEATHERS else "clear"
         scene = rs.get("scene") if rs.get("scene") in VALID_SCENES else ("bridge_wide" if idx in (0, n - 1) else "duo_bridge")
         segs.append({
             "id": f"s{idx + 1:02d}",
@@ -616,8 +1088,10 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
             "actor": rs.get("actor") if rs.get("actor") in VALID_ACTORS else "hero",
             "hero_action": rs.get("hero_action") if rs.get("hero_action") in VALID_ACTIONS else "idle",
             "partner_action": rs.get("partner_action") if rs.get("partner_action") in VALID_ACTIONS else "idle",
+            "third_action": rs.get("third_action") if rs.get("third_action") in VALID_ACTIONS else "idle",
             "hero_prop": rs.get("hero_prop") if rs.get("hero_prop") in VALID_PROPS else None,
             "partner_prop": rs.get("partner_prop") if rs.get("partner_prop") in VALID_PROPS else None,
+            "third_prop": rs.get("third_prop") if rs.get("third_prop") in VALID_PROPS else None,
             "hero_expr": rs.get("hero_expr") if rs.get("hero_expr") in VALID_EXPRS else "soft_smile",
             "partner_expr": rs.get("partner_expr") if rs.get("partner_expr") in VALID_EXPRS else "smile",
             "third_expr": rs.get("third_expr") if rs.get("third_expr") in VALID_EXPRS else "soft_smile",
@@ -630,13 +1104,12 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
             "sfx": rs.get("sfx") if rs.get("sfx") in VALID_SFX else None,
             "text": beat,
         })
-
-    apply_consistency(segs, prose, pref_weather)
     story_text = " ".join(prose["beats"])
     cast = {
         role: build_character_look(prose["names"][i], prose["genders"][i], role, story_text, rng)
         for i, role in enumerate(("hero", "partner", "third"))
     }
+    apply_consistency(segs, prose, pref_weather, cast)
     sid = f"{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d')}_{slugify(prose['title'])}"
     return {
         "id": sid,
@@ -651,6 +1124,55 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
         "cast": cast,
         "segments": segs,
     }
+
+
+def validate_visual_match(segs: list[dict], prose: dict, cast: dict | None = None) -> list[str]:
+    """Fail loudly if any rendered visual field contradicts the spoken beat."""
+    errors: list[str] = []
+    cur_world = "bridge_town"
+    for i, s in enumerate(segs):
+        clean = strip_figurative(s["text"])
+        low = clean.lower()
+        tag = f"seg {i + 1}"
+        actor, who = s.get("actor"), s.get("who")
+        if who not in WHO_ROLES:
+            errors.append(f"{tag}: bad who={who!r}")
+        elif actor not in WHO_ROLES[who]:
+            errors.append(f"{tag}: actor {actor} hidden by who={who}")
+        loc = infer_location(clean, cur_world)
+        if loc and s["world"] != scene_world(loc[1]):
+            errors.append(f"{tag}: narration is in {loc[0]}/{loc[1]} but visual is {s['world']}/{s['scene']}")
+        if not loc and i > 0 and s["world"] not in VALID_WORLDS:
+            errors.append(f"{tag}: invalid world {s['world']!r}")
+        cur_world = s["world"]
+
+        prop_text = re.sub(r"\bbell[\s-]*keepers?\b", "bellkeeper", low)
+        for role in ("hero", "partner", "third"):
+            p = s.get(f"{role}_prop")
+            if not p:
+                continue
+            pat = dict(PROP_KEYWORDS).get(p)
+            if not pat or not re.search(pat, prop_text):
+                if not re.search(r"\b(it|its|half|that|this)\b", low):
+                    errors.append(f"{tag}: {role} holds {p} which narration never mentions")
+            if role not in WHO_ROLES.get(who, set()):
+                errors.append(f"{tag}: prop on hidden {role} ({who})")
+
+        # weather must not contradict explicit words
+        snow_hit = bool(re.search(r"\b(snow|snowing|snowflakes?|snowstorm|frost)\b", low)) and not re.search(r"\b(melt|melted|melting)\b", low)
+        rain_hit = bool(re.search(r"\b(rain|raining|downpour|drenched|soaked|puddles?|drizzle)\b", low))
+        sunrise_clear = s["light"] == "sunrise" and s["weather"] == "clear"
+        if snow_hit and s["weather"] != "snow" and not sunrise_clear:
+            errors.append(f"{tag}: narration says snow but weather={s['weather']}")
+        if rain_hit and not snow_hit and s["weather"] != "rain" and not sunrise_clear:
+            errors.append(f"{tag}: narration says rain but weather={s['weather']}")
+        if re.search(r"\b(fog|foggy|mist|misty)\b", low) and not (snow_hit or rain_hit) and s["weather"] != "fog" and not sunrise_clear:
+            errors.append(f"{tag}: narration says fog/mist but weather={s['weather']}")
+        if re.search(r"\b(dusk|evening|twilight|sunset)\b", low) and s["light"] != "dusk":
+            errors.append(f"{tag}: narration says dusk/evening but light={s['light']}")
+        if _time_word(low, r"\bmorning\b") and s["light"] not in ("morning", "snowy", "sunrise"):
+            errors.append(f"{tag}: narration says morning but light={s['light']}")
+    return errors
 
 
 def record_history(history_path: Path, story: dict, source: str):
@@ -734,7 +1256,30 @@ def main():
         assert "moustache" not in st["cast"]["partner"]
         assert st["cast"]["partner"]["hat"] != "tophat"
         worlds = sorted({s["world"] for s in st["segments"]})
-        print(f"OK self-test '{st['title']}' | {len(st['segments'])} segs | worlds={worlds} | partner={st['cast']['partner']['hat']}/{st['cast']['partner']['outfit']} (no moustache)")
+        errs = validate_visual_match(st["segments"], sample, st["cast"])
+        assert not errs, "visual match errors: " + " | ".join(errs[:6])
+        segs = st["segments"]
+        assert segs[0]["world"] == "harbor_street" and segs[0]["scene"] == "pier_boat"
+        assert segs[0]["light"] == "dusk" and segs[0]["hero_prop"] == "teacup"
+        assert segs[1]["world"] == "harbor_street" and segs[1]["scene"] == "harbor_wide"
+        assert segs[5]["scene"] == "town_window" and segs[5]["actor"] == "third" and segs[5]["third_action"] == "wave"
+        assert segs[6]["world"] == "forest_trail" and segs[6]["scene"] == "forest_walk" and segs[6]["who"] == "duo"
+        assert segs[7]["scene"] == "forest_pond" and segs[7]["partner_prop"] is None
+        assert segs[8]["hero_prop"] is None, "broken lantern clasp is not a held lantern"
+        assert segs[9]["actor"] == "partner" and segs[9]["partner_prop"] == "book" and segs[9]["weather"] == "fog"
+        assert segs[10]["scene"] == "hearth_side" and segs[10]["who"] == "hero"
+        assert segs[11]["scene"] == "table_tea" and segs[11]["hero_prop"] is None
+        assert segs[12]["scene"] == "swing_park" and segs[12]["hero_action"] != "handover"
+        assert segs[13]["weather"] == "snow" and segs[13]["world"] == "harbor_street"
+        assert segs[14]["weather"] == "rain" and segs[14]["thunder"] is True and segs[14]["world"] == "bridge_town"
+        assert segs[15]["scene"] == "bridge_run" and segs[15]["hero_action"] == "run" and segs[15]["hero_prop"] == "umbrella"
+        assert segs[16]["world"] == "bridge_town", "comparison 'waves against the pier' must not teleport to harbor"
+        assert segs[17]["world"] == "harbor_street" and segs[17]["partner_prop"] == "lantern"
+        assert segs[18]["scene"] == "pier_boat" and segs[18]["who"] == "duo" and segs[18]["hero_prop"] == "umbrella"
+        assert segs[19]["scene"] == "harbor_walk" and segs[19]["who"] == "duo"
+        assert segs[20]["scene"] == "river_view" and segs[20]["light"] == "sunrise"
+        assert segs[-1]["light"] == "sunrise" and segs[-1]["world"] == "bridge_town"
+        print(f"OK self-test '{st['title']}' | {len(st['segments'])} segs | worlds={worlds} | partner={st['cast']['partner']['hat']}/{st['cast']['partner']['outfit']} (no moustache) | visual-match=pass")
         return
 
     if not args.out:
@@ -783,7 +1328,11 @@ def main():
                         time.sleep(2.5)
                 except Exception:
                     pass
-            chosen = assemble_story(prose, shots_obj, arch_key, prop_key, pref_weather, rng)
+            candidate = assemble_story(prose, shots_obj, arch_key, prop_key, pref_weather, rng)
+            match_errs = validate_visual_match(candidate["segments"], prose, candidate["cast"])
+            if match_errs:
+                raise ValueError("visual match check failed: " + "; ".join(match_errs[:3]))
+            chosen = candidate
             source = f"groq:{model}"
             break
         except urllib.error.HTTPError as exc:

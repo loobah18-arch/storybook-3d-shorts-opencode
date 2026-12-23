@@ -193,7 +193,15 @@ export class StudioEngine {
     if (plan.third.visible) {
       this.thirdRig.group.position.set(plan.third.x, plan.third.y, plan.third.z);
       this.thirdRig.update(
-        { action: plan.third.actionOverride || "wave", expr: seg.third_expr, prop: null, t, facing: plan.third.facing, talking: false, lightTint: charTint },
+        {
+          action: plan.third.actionOverride || seg.third_action || (seg.actor === "third" ? seg.hero_action : "wave"),
+          expr: seg.third_expr,
+          prop: seg.third_prop ?? null,
+          t,
+          facing: plan.third.facing,
+          talking: false,
+          lightTint: charTint,
+        },
         this.camera
       );
     }

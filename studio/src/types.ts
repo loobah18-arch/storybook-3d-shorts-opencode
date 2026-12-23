@@ -42,7 +42,7 @@ export type SceneId =
   | "harbor_cu";
 
 export type ActorRole = "hero" | "partner" | "third";
-export type WhoId = "duo" | "hero" | "partner" | "third" | "crowd";
+export type WhoId = "duo" | "hero" | "partner" | "third" | "crowd" | "hero_third" | "partner_third";
 export type GenderId = "male" | "female" | "neutral";
 export type BuildId = "adult" | "stout" | "elder" | "kid";
 
@@ -178,8 +178,10 @@ export interface SegmentTiming {
   actor: ActorRole;
   hero_action: ActionId;
   partner_action: ActionId;
+  third_action?: ActionId;
   hero_prop: PropId | null;
   partner_prop: PropId | null;
+  third_prop?: PropId | null;
   hero_expr: ExprId;
   partner_expr: ExprId;
   third_expr: ExprId;
