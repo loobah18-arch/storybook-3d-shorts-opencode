@@ -882,6 +882,12 @@ def _prop_owner(prop_text: str, pos: int, prose: dict, cast: dict, actor: str, s
     name_poss = bool(re.search(r"(?:'s)\s*(?:\w+\s+){0,2}$", window, re.I))
     owner = actor
     possessive = pron_poss or name_poss
+    owner_window = re.sub(
+        r"\bmy\s+(?:[a-z']+\s+){0,2}(?:neighbor|neighbour|friend|partner|brother|sister|mother|father|grandma|grandpa|cousin|aunt|uncle)\b",
+        " ",
+        owner_window,
+        flags=re.I,
+    )
     if possessive:
         mentions = _mentions(owner_window, prose, cast, start_role)
         if mentions:
@@ -890,7 +896,7 @@ def _prop_owner(prop_text: str, pos: int, prose: dict, cast: dict, actor: str, s
         wm = _mentions(owner_window, prose, cast, start_role)
         if wm:
             pos_m, role_m, _ = wm[-1]
-            if PROP_CUE_RE.search(window[pos_m:]):
+            if PROP_CUE_RE.search(owner_window[pos_m:]):
                 owner = role_m
     return owner, possessive
 
@@ -917,7 +923,14 @@ def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str 
                 if am:
                     owner = am[0][1]
             cue_hit = bool(PROP_CUE_RE.search(around)) or bool(re.search(r"\bslipped\b.{0,25}\b(?:toward|to)\b", around))
-            has_cue = cue_hit or possessive
+            with_cue = bool(
+                re.search(
+                    r"\bwith\s+(?:a|an|the|his|her|my|our|their)\s+(?:\w+\s+){0,2}$",
+                    prop_text[max(0, m.start() - 26) : m.start()],
+                    re.I,
+                )
+            )
+            has_cue = cue_hit or possessive or with_cue
             if not has_cue:
                 continue
             score = (2 if possessive else 0) + (2 if cue_hit else 0) + (2 if PROP_OFFER_RE.search(around) else 0)
@@ -1054,6 +1067,8 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
             r"\b(footsteps?|splash\w*|puddle\w*|pounded|pounding)\b", txt
         ):
             scene, action, world = "bridge_run", "run", "bridge_town"
+        if world == "bridge_town" and action == "run" and actor == "hero" and re.search(r"\bbridge\b", txt):
+            scene = "bridge_run"
         s["world"], s["scene"] = world, scene
         cur_world = world
 
@@ -1087,7 +1102,11 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
             weather = "rain"
         elif re.search(r"\b(fog|foggy|mist|misty)\b", txt):
             weather = "fog"
-        elif re.search(r"\b(petals?)\b", txt):
+        elif re.search(
+            r"\b(?:petals?\s+(?:fall|falls|falling|drift|drifts|drifting|swirl|swirls|swirling|flutter\w*|float\w*|blow\w*|danc\w*)|"
+            r"(?:falling|drifting|swirling|fluttering|blowing)\s+(?:\w+\s+)?petals?)\b",
+            txt,
+        ):
             weather = "petals"
         elif re.search(r"\b(autumn leaves|falling leaves|leaves fell|leaves drifting|leaves are falling)\b", txt):
             weather = "leaves"
