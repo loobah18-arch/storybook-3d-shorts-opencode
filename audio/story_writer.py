@@ -522,7 +522,7 @@ LOCATION_RULES = [
     ("harbor_street", "lighthouse_view", r"\blighthouses?\b"),
     ("harbor_street", "pier_boat", r"(?<!paper )\b(pier|rowboats?|boats?|dock|moored|mooring|anchor(?:ed)?)\b"),
     ("harbor_street", "harbor_walk", r"\b(harbor lane|harbor street|waterfront lane|waterfront|harbor path)\b"),
-    ("harbor_street", "harbor_wide", r"\b(harbor|harbour|sea wall|the bay|across the bay|harborfront|waterfront)\b"),
+    ("harbor_street", "harbor_wide", r"\b(harbor|harbour|sea wall|the bay|across the bay|calm sea|the sea|harborfront|waterfront)\b"),
     ("forest_trail", "forest_log", r"\b(mossy (?:wooden )?log|fallen log|log seat|the log)\b"),
     ("forest_trail", "forest_pond", r"\b(pond)\b"),
     ("forest_trail", "forest_walk", r"\b(forest trail|forest path|trail|hiking|hiked|path through the (?:woods|forest)|footbridge|wooden footbridge|forest bridge)\b"),
@@ -543,7 +543,7 @@ PROP_CUE_RE = re.compile(
     r"\bey(?:e|es|ed|ing)\s+(?:the|a|an|his|her|my|their|it)\b|glow\w*|rattl\w*|palm\w*|cradl\w*|"
     r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*|"
     r"insert\w*|float\w*|glid\w*|sail\w*|balanc\w*|sip\w*|drink\w*|eat\w*|took|takes?|taking|broke|break\w*|"
-    r"in\s+(?:(?:my|his|her|their|one|its)\s+)?hands?)\b",
+    r"in\s+(?:(?:my|his|her|their|one|its)\s+)?hands?|hid(?:e|es|ing|den)?|fold\w*|clang\w*|clink\w*|jingl\w*)\b",
     re.I,
 )
 PROP_OFFER_RE = re.compile(
@@ -729,9 +729,13 @@ def infer_location(clean: str, cur_world: str) -> tuple[str, str] | None:
             hits.append((m.start(), 4, "bridge_town", "river_view"))
     if not hits:
         return None
+    if re.search(r"\bpond\b", low) and re.search(r"\bfootbridge\b", low):
+        hits.append((low.find("pond"), 6, "forest_trail", "forest_pond"))
     hits.sort(key=lambda h: (h[0], h[1]))
     world = hits[0][2]
     same = [h for h in hits if h[2] == world]
+    if any(h[3] == "forest_pond" for h in same) and any(h[3] == "forest_walk" for h in same):
+        return "forest_trail", "forest_pond"
     generic = {"room_wide", "forest_wide", "harbor_wide", "bridge_wide"}
     specific = [h for h in same if h[3] not in generic]
     pool = specific or same
@@ -879,6 +883,12 @@ def _prop_owner(prop_text: str, pos: int, prose: dict, cast: dict, actor: str, s
         mentions = _mentions(owner_window, prose, cast, start_role)
         if mentions:
             owner = mentions[-1][1]
+    else:
+        wm = _mentions(owner_window, prose, cast, start_role)
+        if wm:
+            pos_m, role_m, _ = wm[-1]
+            if PROP_CUE_RE.search(window[pos_m:]):
+                owner = role_m
     return owner, possessive
 
 
