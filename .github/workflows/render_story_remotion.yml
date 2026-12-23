@@ -1,0 +1,197 @@
+name: Render Story Movie (Remotion + FFmpeg, 20 shards, 30 fps)
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed_hint:
+        description: "Optional story idea hint (leave blank for surprise)"
+        required: false
+        default: ""
+        type: string
+
+# YouTube uploads are strictly OFF until user approves test renders.
+permissions:
+  contents: read
+
+concurrency:
+  group: render-story-remotion-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  story:
+    name: Write fresh original story (Groq, zero fallback)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate unique story JSON
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          SEED_HINT: ${{ inputs.seed_hint }}
+        run: |
+          mkdir -p story_pack
+          python3 audio/story_writer.py \
+            --history story/used_stories.json \
+            --out story_pack/story.json \
+            --source-out story_pack/source.txt \
+            --seed-hint "$SEED_HINT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: story-pack
+          path: story_pack/
+          retention-days: 7
+          if-no-files-found: error
+
+  audio:
+    name: Build 48kHz voice + emotional SFX soundtrack (30 fps)
+    needs: story
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-pack
+          path: story_pack/
+      - name: Install ffmpeg, edge-tts, scipy & Kokoro backup
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng
+          pip install -q 'edge-tts>=7.0' soundfile numpy scipy
+          pip install -q 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          pip install -q 'kokoro>=0.9.4,<1.0' 'transformers>=4.48,<5.0'
+      - name: Build soundtrack & word timings
+        run: |
+          mkdir -p work
+          python3 audio/build_audio.py --story story_pack/story.json --out-dir work --fps 30
+          ffmpeg -y -v error -i work/audio.wav -b:a 128k work/audio.mp3
+          cp story_pack/story.json story_pack/source.txt work/
+          cat work/cues.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio-pack
+          path: work/
+          retention-days: 7
+          if-no-files-found: error
+
+  render_shard:
+    name: Remotion shard ${{ matrix.shard }}
+    needs: audio
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: audio-pack
+          path: work/
+      - name: Install Chromium libs & ffmpeg
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq \
+            ffmpeg fonts-dejavu-core libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 \
+            libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+            libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 libgl1 || true
+      - name: Build studio bundle
+        working-directory: studio
+        run: |
+          pnpm install --no-frozen-lockfile
+          if [ "${{ matrix.shard }}" = "0" ]; then pnpm typecheck; fi
+          pnpm build
+          cp index.html dist/index.html
+      - name: Render shard (${{ matrix.shard }}/20) @ 30 fps
+        working-directory: engines/remotion
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm exec remotion browser ensure
+          read START END <<< "$(python3 -c "import json,math; t=json.load(open('../../work/timings.json'))['total_frames']; c=math.ceil(t/20); s=${{ matrix.shard }}*c; e=min(t-1,s+c-1); print(s,e)")"
+          if [ "$START" -gt "$END" ]; then exit 0; fi
+          pnpm exec remotion render src/index.ts StoryMovie \
+            "../../shards/part_$(printf '%02d' '${{ matrix.shard }}').mp4" \
+            --props=../../work/timings.json --frames="${START}-${END}" \
+            --gl=swangle --concurrency=4 --codec=h264 --crf=19 --pixel-format=yuv420p
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remotion-shard-${{ matrix.shard }}
+          path: shards/part_*.mp4
+          retention-days: 3
+          if-no-files-found: ignore
+
+  stitch:
+    name: Stitch 30 fps MP4, run QA & log used story
+    needs: [audio, render_shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ffmpeg, numpy & pillow
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          pip install -q numpy pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: audio-pack
+          path: work/
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: remotion-shard-*
+          merge-multiple: true
+          path: shards/
+      - name: Concat, mux 48kHz audio, run QA & build contact sheet
+        run: |
+          mkdir -p out_mp4 out_preview qa_out
+          DUR=$(python3 -c "import json; print(json.load(open('work/timings.json'))['duration'])")
+          TITLE=$(python3 -c "import json; print(json.load(open('work/timings.json'))['title'])")
+          ls -1 shards/part_*.mp4 | sort | awk '{print "file \x27"$0"\x27"}' > concat.txt
+          ffmpeg -y -v error -f concat -safe 0 -i concat.txt -i work/audio.wav \
+            -map 0:v:0 -map 1:a:0 \
+            -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p -r 30 \
+            -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart \
+            out_mp4/lantern_story.mp4
+          python3 qa/measure_video.py out_mp4/lantern_story.mp4 --label "${TITLE} (${DUR}s)" --out out_preview/stats.json
+          python3 qa/short_qa.py out_mp4/lantern_story.mp4 qa_out work/shots_qa.json
+          cp qa_out/report.md out_preview/qa_report.md
+          cp work/cues.md work/timings.json work/story.json work/audio.mp3 out_preview/
+          SHEET_FPS=$(python3 -c "d=float('${DUR}'); print(round(16.0/max(d,1.0), 4))")
+          ffmpeg -y -v error -i out_mp4/lantern_story.mp4 -vf "fps=${SHEET_FPS},scale=270:480,tile=4x4:padding=4:margin=4" -frames:v 1 out_preview/contact_sheet.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: story-preview-pack
+          path: out_preview/
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: story-video-mp4
+          path: out_mp4/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Log finished story (no repeats)
+        run: |
+          SRC=$(cat work/source.txt)
+          python3 audio/story_writer.py --history story/used_stories.json --record-from work/story.json --record-source "$SRC"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add story/used_stories.json
+          git diff --cached --quiet || (git commit -m "Log generated story [skip ci]" && git push origin HEAD:"${{ github.ref_name }}")
