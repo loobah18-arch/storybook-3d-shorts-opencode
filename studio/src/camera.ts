@@ -1,4 +1,4 @@
-import { ActionId, ActorRole, SceneId, SegmentTiming, WorldId, sceneDefaultWorld } from "./types";
+import { ActionId, ActorRole, SceneId, SegmentTiming, WhoId, WorldId, sceneDefaultWorld } from "./types";
 
 export interface StageActor {
   visible: boolean;
@@ -36,6 +36,18 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
   const scene: SceneId = seg.scene;
   const world: WorldId = seg.world || sceneDefaultWorld(scene);
   const actor: ActorRole = seg.actor || "hero";
+  const who: WhoId = seg.who || "duo";
+  const whoRoles: Record<WhoId, ActorRole[]> = {
+    duo: ["hero", "partner"],
+    hero: ["hero"],
+    partner: ["partner"],
+    third: ["third"],
+    crowd: ["hero", "partner", "third"],
+    hero_third: ["hero", "third"],
+    partner_third: ["partner", "third"],
+  };
+  const want = new Set<ActorRole>(whoRoles[who] || ["hero", "partner"]);
+  want.add(actor);
 
   // Subtle natural camera breathing
   const brX = Math.sin(t * 0.9) * 0.08;
@@ -46,6 +58,16 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
   let hero: StageActor = { visible: true, x: -0.95, y: 0, z: 2.0, facing: 1 };
   let partner: StageActor = { visible: true, x: 0.95, y: 0, z: 1.85, facing: -1 };
   let third: StageActor = { ...hide };
+  const hideAll = () => {
+    hero = { ...hide };
+    partner = { ...hide };
+    third = { ...hide };
+  };
+  const place = (role: ActorRole, spec: StageActor) => {
+    if (role === "hero") hero = spec;
+    else if (role === "partner") partner = spec;
+    else third = spec;
+  };
   let camPos: [number, number, number] = [brX, 2.35 + brY, 9.2];
   let lookAt: [number, number, number] = [0, 1.35, 0];
   let fov = 44;
@@ -73,36 +95,35 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     case "hero_cu":
       camPos = [-0.55 + brX * 0.5, 1.72 + brY * 0.5, lerp(4.6, 3.8, e)];
       lookAt = [-0.7, 1.48, 1.6];
-      hero = { visible: true, x: -0.7, y: 0, z: 1.6, facing: 1 };
-      partner = { ...hide };
+      hideAll();
+      place(actor, { visible: true, x: -0.7, y: 0, z: 1.6, facing: 1 });
       fov = 38;
       break;
     case "partner_cu":
       camPos = [0.55 + brX * 0.5, 1.72 + brY * 0.5, lerp(4.6, 3.8, e)];
       lookAt = [0.7, 1.48, 1.6];
-      hero = { ...hide };
-      partner = { visible: true, x: 0.7, y: 0, z: 1.6, facing: -1 };
+      hideAll();
+      place(actor, { visible: true, x: 0.7, y: 0, z: 1.6, facing: -1 });
       fov = 38;
       break;
     case "town_window":
       camPos = [lerp(-9.0, -9.8, e), 2.0 + brY, lerp(-12.8, -14.2, e)];
       lookAt = [-9.5, 1.5, -18.0];
-      hero = actor === "hero" ? { visible: true, x: -9.5, y: 0, z: -17.3, facing: 1 } : hide;
-      partner = actor === "partner" ? { visible: true, x: -9.5, y: 0, z: -17.3, facing: 1 } : hide;
-      third = actor === "third" ? { visible: true, x: -9.5, y: 0, z: -17.3, facing: 1, actionOverride: "wave" } : hide;
+      hideAll();
+      place(actor, { visible: true, x: -9.5, y: 0, z: -17.3, facing: 1 });
       break;
     case "partner_alone":
       camPos = [lerp(2.2, 1.3, e), 1.45 + brY, lerp(5.4, 4.3, e)];
       lookAt = [0.25, 0.92, 1.9];
-      hero = { ...hide };
-      partner = { visible: true, x: 0.3, y: 0, z: 1.9, facing: -1, actionOverride: "cry_sit" };
+      hideAll();
+      place(actor, { visible: true, x: 0.3, y: 0, z: 1.9, facing: -1 });
       fov = 40;
       break;
     case "swing_park":
       camPos = [lerp(-1.2, -2.1, e), 1.9 + brY, lerp(23.2, 22.0, e)];
       lookAt = [-5.2, 1.5, 17.5];
-      hero = { visible: true, x: -3.6, y: 0, z: 18.2, facing: -1, actionOverride: "wave" };
-      partner = { visible: true, x: -5.2, y: 0.42, z: 17.5 + Math.sin(t * 2.2) * 0.55, facing: 1, actionOverride: "cheer" };
+      hero = { visible: true, x: -3.6, y: 0, z: 18.2, facing: -1 };
+      partner = { visible: true, x: -5.2, y: 0.42, z: 17.5 + Math.sin(t * 2.2) * 0.55, facing: 1 };
       fov = 46;
       break;
     case "bridge_run": {
@@ -110,7 +131,8 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       camPos = [lerp(0.8, -0.4, e), 1.55 + Math.abs(Math.sin(t * 11)) * 0.08, rz + 4.9];
       lookAt = [0, 1.25, rz];
       hero = { visible: true, x: 0, y: 0, z: rz, facing: 1, actionOverride: "run" };
-      partner = { ...hide };
+      partner = { visible: true, x: 0.85, y: 0, z: rz - 0.9, facing: -1, actionOverride: "run" };
+      third = { ...hide };
       shake += 0.09;
       speedLines = true;
       break;
@@ -118,16 +140,15 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     case "climax_moment":
       camPos = [lerp(-1.4, 1.4, e), lerp(1.55, 2.05, e), lerp(5.3, 4.7, e)];
       lookAt = [0, 1.38, 1.0];
-      hero = { visible: true, x: -0.78, y: 0, z: 1.1, facing: 1, actionOverride: "handover" };
+      hero = { visible: true, x: -0.78, y: 0, z: 1.1, facing: 1 };
       partner = { visible: true, x: 0.78, y: 0, z: 1.1, facing: -1 };
       climaxGlow = true;
       break;
     case "tower_balcony":
       camPos = [lerp(-1.6, 1.2, e), 8.2 + brY, lerp(-8.8, -9.8, e)];
       lookAt = [0, 7.6, -13.9];
-      hero = actor === "hero" ? { visible: true, x: 0, y: 7.25, z: -13.8, facing: 1 } : hide;
-      partner = actor === "partner" ? { visible: true, x: 0, y: 7.25, z: -13.8, facing: 1 } : hide;
-      third = actor === "third" ? { visible: true, x: 0, y: 7.25, z: -13.8, facing: 1 } : hide;
+      hideAll();
+      place(actor, { visible: true, x: 0, y: 7.25, z: -13.8, facing: 1 });
       break;
     case "river_view":
       camPos = [lerp(-8.6, -7.4, e) + brX, lerp(1.8, 1.4, e) + brY, 4.2];
@@ -141,7 +162,7 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       lookAt = [0.2, 1.8, 16.5];
       hero = { visible: true, x: -1.1, y: 0, z: 19.2, facing: 1 };
       partner = { visible: true, x: 1.1, y: 0, z: 19.0, facing: -1 };
-      third = { visible: true, x: 4.1, y: 0, z: 18.6, facing: -1, actionOverride: "wave" };
+      third = { visible: true, x: 4.1, y: 0, z: 18.6, facing: -1 };
       fov = 50;
       break;
     case "sunrise_wide":
@@ -149,7 +170,7 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       lookAt = [0, 2.2, -16];
       hero = { visible: true, x: -0.78, y: 0, z: 0.4, facing: 1 };
       partner = { visible: true, x: 0.78, y: 0, z: 0.4, facing: -1 };
-      third = { visible: true, x: -2.4, y: 0, z: 15.8, facing: 1, actionOverride: "wave" };
+      third = { visible: true, x: -2.4, y: 0, z: 15.8, facing: 1 };
       climaxGlow = true;
       fov = 50;
       break;
@@ -181,15 +202,14 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     case "forest_log":
       camPos = [lerp(-0.4, -0.9, e), 1.5 + brY, lerp(6.2, 5.2, e)];
       lookAt = [-2.2, 1.05, 1.2];
-      hero = { visible: true, x: -2.8, y: 0.12, z: 1.2, facing: 1, actionOverride: "sit" };
-      partner = { visible: true, x: -1.65, y: 0.12, z: 1.15, facing: -1, actionOverride: "sit" };
+      hero = { visible: true, x: -2.8, y: 0.12, z: 1.2, facing: 1 };
+      partner = { visible: true, x: -1.65, y: 0.12, z: 1.15, facing: -1 };
       break;
     case "forest_cu":
       camPos = [brX * 0.5, 1.65 + brY * 0.5, lerp(5.0, 4.1, e)];
       lookAt = [0, 1.42, 1.4];
-      hero = actor === "hero" ? { visible: true, x: 0, y: 0, z: 1.4, facing: 1 } : hide;
-      partner = actor === "partner" ? { visible: true, x: 0, y: 0, z: 1.4, facing: -1 } : hide;
-      third = actor === "third" ? { visible: true, x: 0, y: 0, z: 1.4, facing: 1 } : hide;
+      hideAll();
+      place(actor, { visible: true, x: 0, y: 0, z: 1.4, facing: 1 });
       fov = 39;
       break;
 
@@ -210,22 +230,20 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     case "table_tea":
       camPos = [lerp(-0.4, 0.2, e), 1.85 + brY, lerp(3.4, 2.6, e)];
       lookAt = [2.1, 1.15, -1.65];
-      hero = { visible: true, x: 1.0, y: 0, z: -1.5, facing: 1, actionOverride: "handover" };
+      hero = { visible: true, x: 1.0, y: 0, z: -1.5, facing: 1 };
       partner = { visible: true, x: 3.1, y: 0, z: -1.4, facing: -1 };
       break;
     case "room_window":
       camPos = [brX * 0.5, 1.85 + brY * 0.5, lerp(2.2, 0.6, e)];
       lookAt = [0, 2.25, -4.8];
-      hero = actor === "hero" ? { visible: true, x: -0.7, y: 0, z: -2.6, facing: 1 } : hide;
-      partner = actor === "partner" ? { visible: true, x: 0.6, y: 0, z: -2.6, facing: -1 } : hide;
-      third = actor === "third" ? { visible: true, x: 0, y: 0, z: -2.6, facing: 1 } : hide;
+      hideAll();
+      place(actor, { visible: true, x: 0, y: 0, z: -2.6, facing: 1 });
       break;
     case "room_cu":
       camPos = [brX * 0.5, 1.65 + brY * 0.5, lerp(2.8, 2.1, e)];
       lookAt = [0, 1.4, -0.9];
-      hero = actor === "hero" ? { visible: true, x: 0, y: 0, z: -0.9, facing: 1 } : hide;
-      partner = actor === "partner" ? { visible: true, x: 0, y: 0, z: -0.9, facing: -1 } : hide;
-      third = actor === "third" ? { visible: true, x: 0, y: 0, z: -0.9, facing: 1 } : hide;
+      hideAll();
+      place(actor, { visible: true, x: 0, y: 0, z: -0.9, facing: 1 });
       fov = 40;
       break;
 
@@ -255,19 +273,40 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     case "lighthouse_view":
       camPos = [lerp(-1.2, 1.0, e), 2.5 + brY, 8.8];
       lookAt = [11.5, 4.2, -16.0];
-      hero = { visible: true, x: 0.2, y: 0, z: 2.1, facing: 1 };
-      partner = { ...hide };
+      hideAll();
+      if (want.has("hero")) hero = { visible: true, x: 0.2, y: 0, z: 2.1, facing: 1 };
+      if (want.has("partner")) partner = { visible: true, x: 1.1, y: 0, z: 2.0, facing: -1 };
+      if (want.has("third")) third = { visible: true, x: want.has("hero") ? 1.1 : 0.2, y: 0, z: 2.05, facing: 1 };
       fov = 50;
       break;
     case "harbor_cu":
       camPos = [0.2 + brX * 0.5, 1.68 + brY * 0.5, lerp(5.1, 4.2, e)];
       lookAt = [0, 1.44, 1.6];
-      hero = actor === "hero" ? { visible: true, x: 0, y: 0, z: 1.6, facing: 1 } : hide;
-      partner = actor === "partner" ? { visible: true, x: 0, y: 0, z: 1.6, facing: -1 } : hide;
-      third = actor === "third" ? { visible: true, x: 0, y: 0, z: 1.6, facing: 1 } : hide;
+      hideAll();
+      place(actor, { visible: true, x: 0, y: 0, z: 1.6, facing: 1 });
       fov = 39;
       break;
   }
+
+  // Place any requested actor the scene layout left hidden, next to the acting character
+  const ensureVisible = (role: ActorRole) => {
+    if (!want.has(role)) return;
+    const cur = role === "hero" ? hero : role === "partner" ? partner : third;
+    if (cur.visible) return;
+    const refRole: ActorRole = actor !== role ? actor : role === "hero" ? "partner" : "hero";
+    const ref = refRole === "hero" ? hero : refRole === "partner" ? partner : third;
+    const base = ref.visible ? ref : { x: lookAt[0], y: 0, z: lookAt[2], facing: 1 as const };
+    const dx = role === "hero" ? -0.9 : role === "partner" ? 0.9 : 1.2;
+    place(role, { visible: true, x: base.x + dx, y: base.y, z: base.z, facing: role === "partner" ? -1 : 1 });
+  };
+  ensureVisible("hero");
+  ensureVisible("partner");
+  ensureVisible("third");
+
+  // Only the characters the narration actually puts in this beat are rendered
+  hero.visible = want.has("hero");
+  partner.visible = want.has("partner");
+  third.visible = want.has("third");
 
   return {
     world,

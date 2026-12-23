@@ -67,7 +67,8 @@ function buildPreviewShowcase() {
   };
   const base = {
     idx: 0, act: 1, who: "duo", actor: "hero", hero_action: "idle", partner_action: "idle",
-    hero_prop: null, partner_prop: null, hero_expr: "soft_smile", partner_expr: "smile", third_expr: "grin",
+    hero_prop: null, partner_prop: null, third_prop: null, third_action: "idle",
+    hero_expr: "soft_smile", partner_expr: "smile", third_expr: "grin",
     mood: "warm", rain: false, thunder: false, sfx: null, start: 0, spoken_end: 5, end: 6, a: 0, b: 180,
   };
   const shots = [
