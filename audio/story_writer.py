@@ -324,7 +324,9 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "Line 1: TITLE: <Short 3-5 word title>\n"
         "Line 2: PREMISE: <One crisp sentence summary>\n"
         "Line 3: CAST: <HeroName>:<male|female> | <PartnerName>:<male|female> | <ThirdName>:<male|female> "
-        "(simple human first names like Owen, Mara, Toby — never role labels like CuriousKid or WarmNeighbor)\n"
+        "(3 DISTINCT simple human first names like Owen, Mara, Toby — never role labels like CuriousKid or WarmNeighbor)\n"
+        "IMPORTANT: HeroName is the narrator ('I') of the first-person story. In all 22 beats always call the hero 'I'/'me'/'my'; "
+        "NEVER write 'my friend <HeroName>' or refer to <HeroName> in third person. Only PartnerName and ThirdName act as other named characters.\n"
         "Then blank line, then EXACTLY 22 numbered spoken beats (18-23 words each, 2-3 short crisp sentences per beat):\n"
         "1. ...\n...\n22. <final warm line speaking straight to 'you'>\n\n"
         "ONLY USE PLACES & OBJECTS OUR 4 REUSABLE 3D WORLDS CAN FILM:\n"
@@ -416,6 +418,16 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
         sb_core = re.sub(r'[.!?…"\'”’)\]]+\s*$', '', sb).rstrip()
         if re.search(r"\b(a|an|the|and|or|but|of|to|in|on|at|with|for|from|by|as|into|onto|over|under|his|her|my|their|our|its|your)$", sb_core, re.I):
             return False, f"Beat {i} ends mid-sentence: ...{sb_core[-28:]!r}"
+    hero_name = prose["names"][0].strip()
+    if hero_name and hero_name.lower() not in ("i", "me"):
+        hero_pat = re.compile(r"\b" + re.escape(hero_name.lower()) + r"\b", re.I)
+        for i, b in enumerate(beats, 1):
+            clean_b = strip_figurative(b)
+            m = hero_pat.search(clean_b)
+            if m and not re.search(
+                r"\b(?:i am|i'm|my name is|call me|this is)\s*$", clean_b[max(0, m.start() - 18) : m.start()], re.I
+            ):
+                return False, f"Beat {i} refers to narrator-hero {hero_name!r} in third person"
     for ph in BANNED_PHRASES:
         if re.search(rf"\b{re.escape(ph)}\b", joined):
             return False, f"Banned phrase: {ph!r}"
@@ -523,7 +535,7 @@ ACTION_RULES = [
     ("handover", r"\b(hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|hand(?:s|ed|ing)?\s+(?:the\s+)?(?:kid|child|boy|girl|neighbor|friend|[A-Z][a-z]+)\b|offers?|offered|offering|passed|passing|extended|"
                  r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into))\b|"
                  r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
-    ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slip(?:s|ped|ping)?)\b"),
+    ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slip(?:s|ped|ping)?(?!\s+(?:a|an|the|it|them|her|his|my|our|your|into|onto|inside)))\b"),
     ("shiver", r"\b(shiver(?:ed|ing|s)?|shaking|shook|shakes?|trembl\w*)\b"),
     ("run", r"\b(run(?:s|ning)?|ran|rush(?:ed|ing)?|raced|sprint(?:ed|ing)?|dash(?:ed|ing)?|hurried|bolted|stormed (?:home|off|away))\b"),
     ("walk", r"\b(walk(?:ed|ing|s)?|stroll(?:ed|ing)?|strid(?:e|es|ed|ing)|wandered|wandering|hiked|hiking|step(?:s|ped|ping)?|strolling|marched|marching)\b"),
