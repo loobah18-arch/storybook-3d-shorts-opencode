@@ -423,6 +423,20 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
         for m in re.finditer(r"\b(?:Mr|Mrs|Ms|Miss|Dr)\.?\s+([A-Z][a-z]+)\b", b):
             if m.group(1).lower() not in cast_names:
                 return False, f"Beat {i} names uncast character {m.group(0)!r}"
+    cast_genders = {prose["names"][j].strip().lower(): prose["genders"][j] for j in range(3)}
+    rel = r"(?:little\s+|older\s+|younger\s+|big\s+)?(?:brother|sister|son|daughter|mother|father|cousin|aunt|uncle|grandma|grandpa|neighbor|neighbour|friend|partner|wife|husband)"
+    for i, b in enumerate(beats, 1):
+        low_b = strip_figurative(b).lower()
+        for nm, gd in cast_genders.items():
+            if gd not in ("male", "female"):
+                continue
+            wrong_words = r"(?:he|him|his|himself)" if gd == "female" else r"(?:she|her|hers|herself)"
+            for m in re.finditer(r"\b" + re.escape(nm) + r"\b", low_b):
+                clause = re.split(r"[.!?;]", low_b[m.end() : m.end() + 70])[0]
+                if re.search(rf"\b{wrong_words}\b(?!\s+{rel}\b)", clause, re.I):
+                    other_name = [n for n, g in cast_genders.items() if g != gd and re.search(r"\b" + re.escape(n) + r"\b", clause)]
+                    if not other_name:
+                        return False, f"Beat {i} misgenders {nm!r} ({gd})"
     hero_name = prose["names"][0].strip()
     if hero_name and hero_name.lower() not in ("i", "me"):
         hero_pat = re.compile(r"\b" + re.escape(hero_name.lower()) + r"\b", re.I)
@@ -542,7 +556,7 @@ ACTION_RULES = [
     ("handover", r"\b(hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|hand(?:s|ed|ing)?\s+(?:the\s+)?(?:kid|child|boy|girl|neighbor|friend|[A-Z][a-z]+)\b|offers?|offered|offering|passed|passing|extended|"
                  r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into))\b|"
                  r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
-    ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slip(?:s|ped|ping)?(?!\s+(?:a|an|the|it|them|her|his|my|our|your|into|onto|inside)))\b"),
+    ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down)\b"),
     ("shiver", r"\b(shiver(?:ed|ing|s)?|shaking|shook|shakes?|trembl\w*)\b"),
     ("run", r"\b(run(?:s|ning)?|ran|rush(?:ed|ing)?|raced|sprint(?:ed|ing)?|dash(?:ed|ing)?|hurried|bolted|stormed (?:home|off|away)|burst(?:s|ing)? (?:onto|into|out))\b"),
     ("walk", r"\b(walk(?:ed|ing|s)?|stroll(?:ed|ing)?|strid(?:e|es|ed|ing)|wandered|wandering|hiked|hiking|step(?:s|ped|ping)?|strolling|marched|marching)\b"),
