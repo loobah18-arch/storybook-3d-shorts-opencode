@@ -492,7 +492,7 @@ PROP_KEYWORDS = [
     ("umbrella", r"\bumbrellas?\b"),
     ("letter", r"\b(letters?|postcards?|envelopes?|notes?)\b"),
     ("flower", r"\b(flowers?|tulips?|roses?|daisies|daisy|blossoms?)\b"),
-    ("teacup", r"\b(teacups?|mugs?|tea|coffee|cocoa)\b"),
+    ("teacup", r"\b(teacups?|mugs?|cups?|tea|coffee|cocoa)\b"),
     ("bell", r"\bbells?\b"),
     ("key", r"\bkeys?\b"),
     ("book", r"\b(books?|notebooks?|journals?|diaries|diary)\b"),
@@ -531,7 +531,7 @@ LOCATION_RULES = [
     ("bridge_town", "swing_park", r"\b(park swing|swings?|in the park|the park|playground)\b"),
     ("bridge_town", "town_square", r"\b(town square|market square|fountain|cobblestone square)\b"),
     ("bridge_town", "river_view", r"\b(riverbank|river bank|river's edge|river|water's edge)\b"),
-    ("bridge_town", "town_square", r"\b(cobbles?|cobblestones?|stone square|town street)\b"),
+    ("bridge_town", "town_square", r"\b(cobbles?(?!\s+bridge)|cobblestones?(?!\s+bridge)|stone square|town street)\b"),
     ("bridge_town", "bridge_wide", r"\b(bridge town|old bridge|chain bridge|bridge|wooden planks|planks|railing|archway|bridge towers?)\b"),
 ]
 
@@ -716,7 +716,7 @@ def infer_location(clean: str, cur_world: str) -> tuple[str, str] | None:
             hits.append((m.start(), 5, w, "room_window" if w == "cozy_room" else "town_window"))
     # cobbles belong to whichever street world is active (harbor stays harbor, otherwise bridge town)
     harbor_ctx = bool(re.search(r"\b(harbor|harbour|waterfront|pier|rowboats?|dock|sea|bay|lighthouse)\b", low))
-    for m in re.finditer(r"\b(cobbles?|cobblestones?)\b", low):
+    for m in re.finditer(r"\b(cobbles?|cobblestones?)(?!\s+bridge)\b", low):
         if cur_world == "harbor_street" or harbor_ctx:
             hits.append((m.start(), 4, "harbor_street", "harbor_walk"))
         else:
@@ -896,6 +896,7 @@ def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str 
     """Map role -> prop for props explicitly held/used in this beat."""
     low = text.lower()
     prop_text = re.sub(r"\bbell[\s-]*keepers?\b", "bellkeeper", low)
+    prop_text = re.sub(r"\btea[\s-]*table\b", "table", prop_text)
     found: dict[str, list[tuple[int, str]]] = {}
     for prop, pat in PROP_KEYWORDS:
         for m in re.finditer(pat, prop_text):
@@ -1346,6 +1347,7 @@ def validate_visual_match(segs: list[dict], prose: dict, cast: dict | None = Non
         cur_world = s["world"]
 
         prop_text = re.sub(r"\bbell[\s-]*keepers?\b", "bellkeeper", low)
+    prop_text = re.sub(r"\btea[\s-]*table\b", "table", prop_text)
         for role in ("hero", "partner", "third"):
             p = s.get(f"{role}_prop")
             if not p:
