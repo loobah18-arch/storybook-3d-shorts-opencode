@@ -544,7 +544,8 @@ PROP_CUE_RE = re.compile(
     r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*|"
     r"insert\w*|float\w*|glid\w*|sail\w*|balanc\w*|sip\w*|drink\w*|eat\w*|took|takes?|taking|broke|break\w*|"
     r"launch\w*|turn(?:s|ed|ing)?\b|"
-    r"in\s+(?:(?:my|his|her|their|one|its)\s+)?hands?|hid(?:e|es|ing|den)?|fold\w*|clang\w*|clink\w*|jingl\w*)\b",
+    r"in\s+(?:(?:my|his|her|their|one|its)\s+)?hands?|hid(?:e|es|ing|den)?|fold\w*|clang\w*|clink\w*|jingl\w*|"
+    r"spill\w*|light(?:s|ed|ing)?|slosh\w*)\b",
     re.I,
 )
 PROP_OFFER_RE = re.compile(
@@ -1123,6 +1124,14 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
         if re.search(r"\b(thunder|lightning)\b", txt):
             light = "storm"
             weather = "snow" if snow_hit else "rain"
+        explicit_beat_wx = (
+            snow_hit
+            or rain_hit
+            or bool(re.search(r"\b(fog|foggy|mist|misty)\b", txt))
+            or bool(re.search(r"\b(?:petals?|leaves?)\b", txt))
+        )
+        if light == "storm" and not explicit_beat_wx and weather in ("clear", "leaves", "petals"):
+            weather = "rain"
         if light == "sunrise" and i < n - 1 and not (
             _time_word(txt, r"\b(dawn|daybreak|first light)\b") or _time_word(txt, r"\bsunrise\b")
         ):
