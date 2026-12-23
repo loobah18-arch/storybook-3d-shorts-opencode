@@ -500,7 +500,7 @@ PROP_CUE_RE = re.compile(
     r"\b(clutch\w*|hold(?:s|ing)?|held|carry(?:ing)?|carried|grip(?:s|ping)?|hugg\w*|tuck\w*|kept|keeps?|keeping|"
     r"lift\w*|rais\w*|offer\w*|hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|flicker\w*|trembl\w*|"
     r"pick\w*|wav\w*|accepted|shar\w*|sets?|pour\w*|stir\w*|drag\w*|pull(?:s|ed|ing)?|wore|wearing|plac(?:e|es|ed|ing)|read(?:s|ing)?|"
-    r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed)\b",
+    r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*)\b",
     re.I,
 )
 PROP_OFFER_RE = re.compile(
@@ -513,15 +513,15 @@ ACTION_RULES = [
     ("handover", r"\b(hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|offers?|offered|offering|passed|passing|extended|"
                  r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into))\b|"
                  r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
-    ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slipped)\b"),
+    ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slip(?:s|ped|ping)?)\b"),
     ("shiver", r"\b(shiver(?:ed|ing|s)?|shaking|shook|shakes?|trembl\w*)\b"),
-    ("run", r"\b(ran|running|rush(?:ed|ing)?|raced|sprint(?:ed|ing)?|dash(?:ed|ing)?|hurried|bolted|stormed (?:home|off|away))\b"),
-    ("walk", r"\b(walk(?:ed|ing|s)?|stroll(?:ed|ing)?|wandered|wandering|hiked|hiking|step(?:s|ped|ping)?|strolling|marched|marching)\b"),
+    ("run", r"\b(run(?:s|ning)?|ran|rush(?:ed|ing)?|raced|sprint(?:ed|ing)?|dash(?:ed|ing)?|hurried|bolted|stormed (?:home|off|away))\b"),
+    ("walk", r"\b(walk(?:ed|ing|s)?|stroll(?:ed|ing)?|strid(?:e|es|ed|ing)|wandered|wandering|hiked|hiking|step(?:s|ped|ping)?|strolling|marched|marching)\b"),
     ("sit", r"\b(sat|sit|sits|sitting|seated)\b"),
-    ("hold_up", r"\b(held up|holding up|held it up|lift(?:s|ed|ing)?|rais(?:e|es|ed|ing)?)\b"),
-    ("wave", r"\b(wav(?:ed|ing)|beckon(?:ed|ing)?)\b"),
+    ("hold_up", r"\b(held up|holding up|held it up|lift(?:s|ed|ing)?\s+(?:the|a|an|it|up)\b|rais(?:e|es|ed|ing)?)\b"),
+    ("wave", r"\b(wav(?:e|es|ed|ing)|beckon(?:ed|ing)?)\b"),
     ("look_back", r"\b(look(?:ed|ing)? back|glanc(?:ed|ing) back|turn(?:ed|ing) back)\b"),
-    ("cheer", r"\b(cheer(?:ed|ing)?|laugh(?:ed|ing)?|giggl(?:ed|ing)|pushed each other|swung|joked)\b"),
+    ("cheer", r"\b(cheer(?:ed|ing)?|laugh(?:s|ed|ing)?|giggl(?:e|es|ed|ing)|pushed each other|swung|joked)\b"),
 ]
 
 INTERACTION_VERB_RE = re.compile(
@@ -529,7 +529,8 @@ INTERACTION_VERB_RE = re.compile(
     r"showed|showing|told|asked|shared|sharing|waved to|waved at|smiled at|looked at|glanced at|watched|noticed|saw|"
     r"sat beside|stood beside|waited with|walked with|reached for|pulled|took|tossed to|accepted|"
     r"watch(?:es|ed|ing)?|notic(?:e|es|ed|ing)|hands?|offers?|offering|plac(?:e|es|ed|ing)|throws?|throwing|retriev\w*|open\w*|unlock\w*|"
-    r"greet(?:s|ed|ing)?|pour(?:s|ed|ing)?|smil(?:e|es|ed|ing) at|nod(?:s|ded|ding)? at)\b",
+    r"greet(?:s|ed|ing)?|pour(?:s|ed|ing)?|smil(?:e|es|ed|ing) at|nod(?:s|ded|ding)? at|"
+    r"grab(?:s|bed|bing)?|reach(?:es|ed|ing)? for|stands? beside|leap(?:s|ed|ing)?|shield(?:s|ed|ing)?|laugh(?:s|ed|ing)? with)\b",
     re.I,
 )
 
@@ -642,7 +643,7 @@ def infer_location(clean: str, cur_world: str) -> tuple[str, str] | None:
     # window only counts when someone is at/through it, not when thunder rattles the panes
     win_re = re.compile(
         r"\b(?:at|by|beside|from|through|near|looking out(?: of)?|staring out(?: of)?|gazing out(?: of)?)\s+"
-        r"(?:the\s+|a\s+|an\s+)?(?:glowing\s+|arched\s+|cottage\s+|town\s+|small\s+)?window\b|"
+        r"(?:(?:the|a|an|her|his|my|our|their|its)\s+)?(?:(?:glowing|arched|cottage|little|small|town)\s+)?window\b|"
         r"\bwindow\s+(?:frame|sill|seat)\b",
         re.I,
     )
@@ -731,6 +732,8 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
                 parts.add(cands[0] if len(cands) == 1 else "third")
             else:
                 parts |= {"partner", "third"}
+    if re.search(r"\b(?:three of us|all three|the three of us|us three)\b", clean, re.I):
+        parts |= {"hero", "partner", "third"}
     parts = {p for p in parts if p in ("hero", "partner", "third")}
     if actor not in parts:
         parts.add(actor)
@@ -760,11 +763,16 @@ def _who_from_roles(parts: set[str]) -> str:
     }.get(key, "hero")
 
 
-def parse_action(clean: str) -> str:
+def _action_span(clean: str) -> tuple[str, int | None, int | None]:
     for action, pat in ACTION_RULES:
-        if re.search(pat, clean, re.I):
-            return action
-    return "idle"
+        m = re.search(pat, clean, re.I)
+        if m:
+            return action, m.start(), m.end()
+    return "idle", None, None
+
+
+def parse_action(clean: str) -> str:
+    return _action_span(clean)[0]
 
 
 def _prop_owner(prop_text: str, pos: int, prose: dict, cast: dict, actor: str, start_role: str | None) -> tuple[str, bool]:
@@ -845,7 +853,7 @@ def _choose_scene(clean: str, text_low: str, loc: tuple[str, str] | None, cur_wo
         return cur_world, "bridge_run"
     rooted = {"pier_boat", "river_view", "swing_park", "forest_pond", "forest_log", "hearth_side",
               "table_tea", "room_window", "town_window", "tower_balcony", "lighthouse_view", "town_square"}
-    if prev_had_loc and prev_scene in rooted and prev_world == cur_world:
+    if prev_scene in rooted and prev_world == cur_world:
         return cur_world, prev_scene
     if single:
         close = {
@@ -912,13 +920,25 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
         if mentions:
             actor = _subject(clean, prose, cast, recent_before, prev_actor)
             who = _who_for(original, clean, actor, prose, cast, recent_before)
+            if prev_who == "crowd" and re.search(r"\btogether\b", txt, re.I) and who in ("duo", "hero_third", "partner_third"):
+                who = "crowd"
         else:
             # Pure atmosphere line: show the hero (or the pair if they were together), never a random third party.
             actor = "hero"
             who = prev_who if prev_who in ("duo", "crowd", "hero_third", "partner_third") else "hero"
         if actor not in WHO_ROLES.get(who, {"hero", "partner"}):
             who = actor
-        action = parse_action(clean)
+        action, a_start, _ = _action_span(clean)
+        if mentions and a_start is not None:
+            before = clean[max(0, a_start - 45) : a_start]
+            if not GROUP_PRO.search(before):
+                cand = [m for m in mentions if m[2] <= a_start and m[0] >= a_start - 45]
+                if cand:
+                    pos0, role0, _ = cand[-1]
+                    snip = clean[pos0 : pos0 + 28]
+                    possessive_det = bool(re.match(r"(?:his|her|my|our|their|your)\s+\w+", snip, re.I))
+                    if not possessive_det and not PREP_BEFORE.search(clean[max(0, pos0 - 22) : pos0]):
+                        actor = role0
 
         world, scene = _choose_scene(clean, txt, loc, cur_world, who, actor, action, prev_scene, cur_world, prev_had_loc)
         # keep motion continuity for beats describing the run itself ("footsteps splashed...")
@@ -956,6 +976,12 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
             weather = "petals"
         elif re.search(r"\b(autumn leaves|falling leaves|leaves fell|leaves drifting|leaves are falling)\b", txt):
             weather = "leaves"
+        if re.search(
+            r"\b(storm (?:subsides|fades|passes|breaks)|rain (?:stops|fades|eases|clears|dies)|clouds? (?:part|clear|break)|"
+            r"sky (?:brightens|clears)|sun(?:light)? (?:breaks|peeks|returns|comes out))\b",
+            txt,
+        ) and not snow_hit:
+            weather = "clear"
         if weather == "snow" and light in ("morning", "day"):
             light = "snowy"
         if re.search(r"\b(thunder|lightning)\b", txt):
