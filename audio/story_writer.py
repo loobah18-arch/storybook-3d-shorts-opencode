@@ -418,6 +418,11 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
         sb_core = re.sub(r'[.!?…"\'”’)\]]+\s*$', '', sb).rstrip()
         if re.search(r"\b(a|an|the|and|or|but|of|to|in|on|at|with|for|from|by|as|into|onto|over|under|his|her|my|their|our|its|your)$", sb_core, re.I):
             return False, f"Beat {i} ends mid-sentence: ...{sb_core[-28:]!r}"
+    cast_names = {n.strip().lower() for n in prose["names"]}
+    for i, b in enumerate(beats, 1):
+        for m in re.finditer(r"\b(?:Mr|Mrs|Ms|Miss|Dr)\.?\s+([A-Z][a-z]+)\b", b):
+            if m.group(1).lower() not in cast_names:
+                return False, f"Beat {i} names uncast character {m.group(0)!r}"
     hero_name = prose["names"][0].strip()
     if hero_name and hero_name.lower() not in ("i", "me"):
         hero_pat = re.compile(r"\b" + re.escape(hero_name.lower()) + r"\b", re.I)
@@ -523,7 +528,8 @@ PROP_CUE_RE = re.compile(
     r"leav(?:e|es|ing)|pocket\w*|bring(?:s|ing)?|slipped|hung|hang(?:s|ing)?|flar(?:e|es|ed|ing)|fit(?:s|ted)?|"
     r"\bey(?:e|es|ed|ing)\s+(?:the|a|an|his|her|my|their|it)\b|glow\w*|rattl\w*|palm\w*|cradl\w*|"
     r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*|"
-    r"insert\w*|float\w*|glid\w*|sail\w*|balanc\w*|sip\w*|drink\w*|eat\w*|took|takes?|taking|broke|break\w*)\b",
+    r"insert\w*|float\w*|glid\w*|sail\w*|balanc\w*|sip\w*|drink\w*|eat\w*|took|takes?|taking|broke|break\w*|"
+    r"in\s+(?:(?:my|his|her|their|one|its)\s+)?hands?)\b",
     re.I,
 )
 PROP_OFFER_RE = re.compile(
@@ -797,7 +803,7 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
             re.I,
         ):
             parts.add(role0)
-    if re.search(r"\b(?:three of us|all three|the three of us|us three)\b", clean, re.I):
+    if re.search(r"\b(?:three of us|all three|the three of us|us three|we all|all of us)\b", clean, re.I):
         parts |= {"hero", "partner", "third"}
     parts = {p for p in parts if p in ("hero", "partner", "third")}
     if actor not in parts:
