@@ -1,21 +1,26 @@
 {
   "used_ids": [
     "20261223_snowbound_bread_bond",
-    "20261223_fog_bell_whisper"
+    "20261223_fog_bell_whisper",
+    "20261223_tulip_dawn_promise"
   ],
   "used_titles": [
     "Snowbound Bread Bond",
-    "Fog Bell Whisper"
+    "Fog Bell Whisper",
+    "Tulip Dawn Promise"
   ],
   "used_names": [
     "Alex",
     "Rowan",
     "Owen",
-    "Mara"
+    "Mara",
+    "Sam",
+    "Lena"
   ],
   "used_archetypes": [
     "bridge_bell",
-    "forest_notebook"
+    "forest_notebook",
+    "flower_planter"
   ],
   "runs": [
     {
@@ -33,6 +38,14 @@
       "archetype": "forest_notebook",
       "prop_focus": "bell",
       "source": "groq:openai/gpt-oss-20b"
+    },
+    {
+      "date": "2026-12-23T13:48:48.022519Z",
+      "id": "20261223_tulip_dawn_promise",
+      "title": "Tulip Dawn Promise",
+      "archetype": "flower_planter",
+      "prop_focus": "paper_boat",
+      "source": "groq:openai/gpt-oss-120b"
     }
   ]
 }
