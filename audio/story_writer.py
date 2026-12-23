@@ -408,6 +408,13 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     joined = " ".join([title, prose["premise"]] + beats).lower()
     if len(re.findall(r"\b(i|i'm|i've|i'd|i'll|my|me|mine)\b", " ".join(beats), re.I)) < 12:
         return False, "Not first-person enough"
+    for i, b in enumerate(beats, 1):
+        sb = b.strip()
+        if not re.search(r'[.!?…]["\'”’)\]]*$', sb):
+            return False, f"Beat {i} missing ending punctuation"
+        sb_core = re.sub(r'[.!?…"\'”’)\]]+\s*$', '', sb).rstrip()
+        if re.search(r"\b(a|an|the|and|or|but|of|to|in|on|at|with|for|from|by|as|into|onto|over|under|his|her|my|their|our|its|your)$", sb_core, re.I):
+            return False, f"Beat {i} ends mid-sentence: ...{sb_core[-28:]!r}"
     for ph in BANNED_PHRASES:
         if re.search(rf"\b{re.escape(ph)}\b", joined):
             return False, f"Banned phrase: {ph!r}"
@@ -500,6 +507,7 @@ PROP_CUE_RE = re.compile(
     r"\b(clutch\w*|hold(?:s|ing)?|held|carry(?:ing)?|carried|grip(?:s|ping)?|hugg\w*|tuck\w*|kept|keeps?|keeping|"
     r"lift\w*|rais\w*|offer\w*|hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|flicker\w*|trembl\w*|"
     r"pick\w*|wav\w*|accepted|shar\w*|sets?|pour\w*|stir\w*|drag\w*|pull(?:s|ed|ing)?|wore|wearing|plac(?:e|es|ed|ing)|read(?:s|ing)?|"
+    r"leav(?:e|es|ing)|pocket\w*|bring(?:s|ing)?|slipped|hung|hang(?:s|ing)?|flar(?:e|es|ed|ing)|fit(?:s|ted)?|"
     r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*)\b",
     re.I,
 )
@@ -530,7 +538,8 @@ INTERACTION_VERB_RE = re.compile(
     r"sat beside|stood beside|waited with|walked with|reached for|pulled|took|tossed to|accepted|"
     r"watch(?:es|ed|ing)?|notic(?:e|es|ed|ing)|hands?|offers?|offering|plac(?:e|es|ed|ing)|throws?|throwing|retriev\w*|open\w*|unlock\w*|"
     r"greet(?:s|ed|ing)?|pour(?:s|ed|ing)?|smil(?:e|es|ed|ing) at|nod(?:s|ded|ding)? at|"
-    r"grab(?:s|bed|bing)?|reach(?:es|ed|ing)? for|stands? beside|leap(?:s|ed|ing)?|shield(?:s|ed|ing)?|laugh(?:s|ed|ing)? with)\b",
+    r"grab(?:s|bed|bing)?|reach(?:es|ed|ing)? for|stands? beside|leap(?:s|ed|ing)?|shield(?:s|ed|ing)?|laugh(?:s|ed|ing)? with|"
+    r"hand(?:s|ed|ing)?\s+(?:me|him|her|us|them)|gift(?:ed|s|ing)?)\b",
     re.I,
 )
 
@@ -694,7 +703,7 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
     group_active = group_leads or bool(
         re.search(
             r"(?<!where )(?<!when )(?<!that )(?<!remembering )(?<!reminding )\b(?:we|us|our)\s+"
-            r"(?:all\s+)?(?:walked|sat|stood|laughed|shared|share|watched|ran|went|held|hugged|smiled|stayed|waited|talked|joked|pushed|swung|both|step(?:s|ped|ping)?|stroll(?:ed|ing)?|smil(?:e|ed|ing)|laugh(?:ed|ing)?|swing(?:s|ing)?|danc(?:e|ed|ing))\b",
+            r"(?:all\s+)?(?:walked|sat|stood|laughed|shared|share|watched|ran|went|held|hugged|smiled|stayed|waited|talked|joked|pushed|swung|both|step(?:s|ped|ping)?|stroll(?:ed|ing)?|smil(?:e|ed|ing)|laugh(?:ed|ing)?|swing(?:s|ing)?|danc(?:e|ed|ing)|hung|hang(?:s|ing)?|plac(?:e|es|ed|ing)|put(?:s|ting)?)\b",
             clean,
             re.I,
         )
@@ -705,7 +714,11 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
         if nm and re.search(rf"\b{re.escape(nm)}\s+and\s+(?:i|me)\b|\b(?:i|me)\s+and\s+{re.escape(nm)}\b", clean, re.I):
             parts.add(role)
             parts.add("hero")
-    if re.search(r"\b(?:between us|to me|with me|at me|for me)\b", clean, re.I):
+    if re.search(r"\b(?:between us|for us|with us|to us|at us)\b", clean, re.I):
+        parts |= {"hero", "partner"}
+    if re.search(r"\b(?:to me|with me|at me|for me)\b", clean, re.I):
+        parts.add("hero")
+    if actor != "hero" and re.search(r"\b(?:and|but|while|as|then)\s+i\b", clean, re.I):
         parts.add("hero")
     if group_active:
         parts |= {"hero", "partner"}
@@ -917,8 +930,10 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
                 recent = role
 
         loc = infer_location(clean, cur_world)
+        base_actor = prev_actor
         if mentions:
             actor = _subject(clean, prose, cast, recent_before, prev_actor)
+            base_actor = actor
             who = _who_for(original, clean, actor, prose, cast, recent_before)
             if prev_who == "crowd" and re.search(r"\btogether\b", txt, re.I) and who in ("duo", "hero_third", "partner_third"):
                 who = "crowd"
@@ -939,6 +954,12 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
                     possessive_det = bool(re.match(r"(?:his|her|my|our|their|your)\s+\w+", snip, re.I))
                     if not possessive_det and not PREP_BEFORE.search(clean[max(0, pos0 - 22) : pos0]):
                         actor = role0
+        if mentions and actor != base_actor:
+            who = _who_for(original, clean, actor, prose, cast, recent_before)
+            if prev_who == "crowd" and re.search(r"\btogether\b", txt, re.I) and who in ("duo", "hero_third", "partner_third"):
+                who = "crowd"
+            if actor not in WHO_ROLES.get(who, {"hero", "partner"}):
+                who = actor
 
         world, scene = _choose_scene(clean, txt, loc, cur_world, who, actor, action, prev_scene, cur_world, prev_had_loc)
         # keep motion continuity for beats describing the run itself ("footsteps splashed...")
