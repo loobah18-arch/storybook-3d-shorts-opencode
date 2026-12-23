@@ -130,10 +130,10 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       third = actor === "third" ? { visible: true, x: 0, y: 7.25, z: -13.8, facing: 1 } : hide;
       break;
     case "river_view":
-      camPos = [lerp(-4.8, 4.2, e), 2.8 + brY, 4.6];
-      lookAt = [0, -2.5, -1.5];
-      hero = { visible: true, x: -1.6, y: 0, z: 2.2, facing: 1 };
-      partner = { visible: true, x: 1.2, y: 0, z: 2.2, facing: -1 };
+      camPos = [lerp(-8.6, -7.4, e) + brX, lerp(1.8, 1.4, e) + brY, 4.2];
+      lookAt = [0, 0.7, 0.2];
+      hero = { visible: true, x: -1.5, y: 0, z: 1.2, facing: 1 };
+      partner = { visible: true, x: 1.0, y: 0, z: 1.4, facing: -1 };
       fov = 50;
       break;
     case "town_square":
@@ -246,8 +246,8 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       break;
     }
     case "pier_boat":
-      camPos = [lerp(1.2, 2.8, e), 2.15 + brY, lerp(5.4, 3.8, e)];
-      lookAt = [8.4, 0.6, -2.5];
+      camPos = [lerp(1.8, 0.6, e), 1.9 + brY, lerp(2.8, 1.6, e)];
+      lookAt = [6.8, 1.1, -4.0];
       hero = { visible: true, x: 5.4, y: 0, z: -3.7, facing: 1 };
       partner = { visible: true, x: 6.9, y: 0, z: -4.2, facing: -1 };
       fov = 48;

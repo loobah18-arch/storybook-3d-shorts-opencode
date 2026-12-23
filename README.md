@@ -18,8 +18,8 @@ Zero PC or phone rendering — everything builds and renders inside **GitHub Act
 
 ## Branches (Engine Comparison)
 Both branches share the exact same `studio/`, `audio/`, `qa/`, and `story/` core:
-- `engine/puppeteer-ffmpeg` (also default on `main`): **Three.js + Puppeteer + FFmpeg** (20 shards, lighter & faster CPU render).
-- `engine/remotion`: **Three.js + Remotion** (20 shards, proven Remotion render wrapper around the exact same `StudioEngine`).
+- `main`: **Three.js + Puppeteer + FFmpeg** (20 shards, lighter & faster CPU render).
+- `engine/remotion`: **Three.js + Remotion** (20 shards, Remotion render wrapper around the exact same `StudioEngine`).
 
 ## Setup (One-Time)
 1. In GitHub → **Settings → Secrets and variables → Actions**, add `GROQ_API_KEY` (free Groq key).
