@@ -819,31 +819,87 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   let squashX = 1;
   let squashY = 1;
   let hipDrop = 0;
+  let motionPhase = 0;
   let legL = { kneeX: -28, kneeY: 60, footX: -32, footY: 122, ang: -0.05 };
   let legR = { kneeX: 28, kneeY: 60, footX: 32, footY: 122, ang: 0.05 };
   let armL = { elbX: -torsoW * 0.62, elbY: -torsoH * 0.35, handX: -torsoW * 0.56, handY: 14 };
   let armR = { elbX: torsoW * 0.62, elbY: -torsoH * 0.35, handX: torsoW * 0.58, handY: 14 };
 
   if (action === "walk") {
-    const ph = t * 6.4;
+    // Front-view stride: each boot lifts and lands on its own side instead of scissoring across.
+    const ph = t * 6.8;
+    motionPhase = ph;
     const sw = Math.sin(ph);
-    bobY = -Math.abs(Math.cos(ph)) * 12;
-    tilt = 0.06;
-    legL = { kneeX: sw * 28 - 10, kneeY: 56 - Math.max(0, sw) * 14, footX: sw * 46 - 10, footY: 120 - Math.max(0, -sw) * 18, ang: sw * 0.25 };
-    legR = { kneeX: -sw * 28 + 10, kneeY: 56 - Math.max(0, -sw) * 14, footX: -sw * 46 + 10, footY: 120 - Math.max(0, sw) * 18, ang: -sw * 0.25 };
-    armL = { elbX: -torsoW * 0.52 - sw * 24, elbY: -torsoH * 0.36, handX: -torsoW * 0.44 - sw * 48, handY: 6 - Math.abs(sw) * 12 };
-    armR = { elbX: torsoW * 0.52 + sw * 24, elbY: -torsoH * 0.36, handX: torsoW * 0.44 + sw * 48, handY: 6 - Math.abs(sw) * 12 };
+    const liftL = Math.max(0, sw);
+    const liftR = Math.max(0, -sw);
+    bobY = -Math.max(liftL, liftR) * 6;
+    tilt = 0.025;
+    legL = {
+      kneeX: -28 + liftL * 5,
+      kneeY: 60 - liftL * 14,
+      footX: -30 - liftL * 2,
+      footY: 122 - bobY - liftL * 30,
+      ang: -0.05 + liftL * 0.24,
+    };
+    legR = {
+      kneeX: 28 - liftR * 5,
+      kneeY: 60 - liftR * 14,
+      footX: 30 + liftR * 2,
+      footY: 122 - bobY - liftR * 30,
+      ang: 0.05 - liftR * 0.24,
+    };
+    armL = {
+      elbX: -torsoW * 0.64 + sw * 4,
+      elbY: -torsoH * 0.34 + sw * 9,
+      handX: -torsoW * 0.58 + sw * 2,
+      handY: 14 + sw * 26,
+    };
+    armR = {
+      elbX: torsoW * 0.64 - sw * 4,
+      elbY: -torsoH * 0.34 - sw * 9,
+      handX: torsoW * 0.58 - sw * 2,
+      handY: 14 - sw * 26,
+    };
   } else if (action === "run") {
-    const ph = t * 11.5;
+    // Front-view run: high alternating knees, body bounce and compact arm pumps near the chest.
+    const ph = t * 10.5;
+    motionPhase = ph;
     const sw = Math.sin(ph);
-    bobY = -Math.abs(Math.cos(ph)) * 20;
-    tilt = 0.2;
-    squashX = 1.04 - Math.abs(sw) * 0.06;
-    squashY = 0.96 + Math.abs(sw) * 0.07;
-    legL = { kneeX: sw * 42, kneeY: 46 - Math.max(0, sw) * 24, footX: sw * 66 - 14, footY: 112 - Math.abs(sw) * 28, ang: sw * 0.5 };
-    legR = { kneeX: -sw * 42, kneeY: 46 - Math.max(0, -sw) * 24, footX: -sw * 66 + 14, footY: 112 - Math.abs(sw) * 28, ang: -sw * 0.5 };
-    armL = { elbX: -torsoW * 0.56 - sw * 34, elbY: -torsoH * 0.42, handX: -torsoW * 0.3 - sw * 56, handY: -torsoH * 0.14 };
-    armR = { elbX: torsoW * 0.56 + sw * 34, elbY: -torsoH * 0.42, handX: torsoW * 0.3 + sw * 56, handY: -torsoH * 0.14 };
+    const liftL = Math.max(0, sw);
+    const liftR = Math.max(0, -sw);
+    const lift = Math.max(liftL, liftR);
+    bobY = -lift * 14 - 2;
+    tilt = 0.07;
+    squashX = 1.03 - lift * 0.04;
+    squashY = 0.97 + lift * 0.05;
+    legL = {
+      kneeX: -26 + liftL * 4,
+      kneeY: 58 - liftL * 28,
+      footX: -28 - liftL * 4,
+      footY: 122 - bobY - liftL * 52,
+      ang: -0.05 + liftL * 0.44,
+    };
+    legR = {
+      kneeX: 26 - liftR * 4,
+      kneeY: 58 - liftR * 28,
+      footX: 28 + liftR * 4,
+      footY: 122 - bobY - liftR * 52,
+      ang: 0.05 - liftR * 0.44,
+    };
+    const armLf = liftR;
+    const armRf = liftL;
+    armL = {
+      elbX: -torsoW * 0.62,
+      elbY: -torsoH * 0.34 - armLf * 8,
+      handX: -torsoW * 0.6 + armLf * torsoW * 0.24,
+      handY: 4 - armLf * torsoH * 0.5,
+    };
+    armR = {
+      elbX: torsoW * 0.62,
+      elbY: -torsoH * 0.34 - armRf * 8,
+      handX: torsoW * 0.6 - armRf * torsoW * 0.24,
+      handY: 4 - armRf * torsoH * 0.5,
+    };
   } else if (action === "wave") {
     const w = Math.sin(t * 7.2);
     armR = { elbX: torsoW * 0.68, elbY: -torsoH * 0.72, handX: torsoW * 0.8 + w * 22, handY: -torsoH - 36 + w * 8 };
@@ -883,9 +939,9 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   }
 
   // If holding umbrella, lift right arm nicely so red canopy sits above head!
-  if (prop === "umbrella" && action !== "run") {
-    armR = { elbX: torsoW * 0.62, elbY: -torsoH * 0.68, handX: torsoW * 0.58, handY: -torsoH * 0.94 };
-  } else if (prop && action === "idle") {
+  if (prop === "umbrella" && action !== "handover") {
+    armR = { elbX: torsoW * 0.64, elbY: -torsoH * 0.98, handX: torsoW * 0.6, handY: -torsoH * 1.48 };
+  } else if (prop && (action === "idle" || action === "walk" || action === "run")) {
     armR = { elbX: torsoW * 0.62, elbY: -torsoH * 0.45, handX: torsoW * 0.72, handY: -torsoH * 0.48 };
   }
 
@@ -907,7 +963,8 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
 
   // 2) Flowing coat-tail / scarf tail behind torso
   if (look.scarfTail) {
-    const sway = Math.sin(t * 3.4) * 16 + (action === "run" ? -34 : 0);
+    const scarfSpeed = action === "run" ? 10.5 : action === "walk" ? 6.8 : 3.4;
+    const sway = Math.sin(t * scarfSpeed) * (action === "run" ? 22 : 16) + (action === "run" ? -34 : 0);
     ctx.fillStyle = look.scarf || look.accent;
     ctx.strokeStyle = ink;
     ctx.lineWidth = 4.2;
@@ -1020,7 +1077,7 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   // 5) Head + painted hair + hat + face
   ctx.save();
   const headY = -torsoH - headR + 2;
-  const headBob = Math.sin(t * 2.2 + 0.6) * 2.2;
+  const headBob = motionPhase ? Math.sin(motionPhase * 2) * 1.5 : Math.sin(t * 2.2 + 0.6) * 2.2;
   ctx.translate(0, headY + headBob);
   if (action === "look_back") ctx.scale(-0.96, 1);
 
