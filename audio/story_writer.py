@@ -451,7 +451,7 @@ Return ONLY JSON:
 PROP_KEYWORDS = [
     ("lantern", r"\blanterns?\b"),
     ("umbrella", r"\bumbrellas?\b"),
-    ("letter", r"\b(letters?|postcards?|envelopes?)\b"),
+    ("letter", r"\b(letters?|postcards?|envelopes?|notes?)\b"),
     ("flower", r"\b(flowers?|tulips?|roses?|daisies|daisy|blossoms?)\b"),
     ("teacup", r"\b(teacups?|mugs?|tea|coffee|cocoa)\b"),
     ("bell", r"\bbells?\b"),
@@ -486,7 +486,7 @@ LOCATION_RULES = [
     ("harbor_street", "harbor_wide", r"\b(harbor|harbour|sea wall|the bay|across the bay|harborfront|waterfront)\b"),
     ("forest_trail", "forest_log", r"\b(mossy (?:wooden )?log|fallen log|log seat|the log)\b"),
     ("forest_trail", "forest_pond", r"\b(pond)\b"),
-    ("forest_trail", "forest_walk", r"\b(forest trail|forest path|trail|hiking|hiked|path through the (?:woods|forest))\b"),
+    ("forest_trail", "forest_walk", r"\b(forest trail|forest path|trail|hiking|hiked|path through the (?:woods|forest)|footbridge|wooden footbridge|forest bridge)\b"),
     ("forest_trail", "forest_wide", r"\b(forest|woods|pine trees|oaks|pines|treeline|tree line)\b"),
     ("bridge_town", "tower_balcony", r"\b(tower top|tower balcony|balcony of the tower|on the balcony|the balcony)\b"),
     ("bridge_town", "swing_park", r"\b(park swing|swings?|in the park|the park|playground)\b"),
@@ -499,19 +499,19 @@ LOCATION_RULES = [
 PROP_CUE_RE = re.compile(
     r"\b(clutch\w*|hold(?:s|ing)?|held|carry(?:ing)?|carried|grip(?:s|ping)?|hugg\w*|tuck\w*|kept|keeps?|keeping|"
     r"lift\w*|rais\w*|offer\w*|hand(?:ed|ing|s)?|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|"
-    r"pick\w*|wav\w*|accepted|shar\w*|sets?|poured|pouring|wore|wearing|"
-    r"toss\w*|shown|showed)\b",
+    r"pick\w*|wav\w*|accepted|shar\w*|sets?|poured|pouring|wore|wearing|plac(?:e|es|ed|ing)|read(?:s|ing)?|"
+    r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed)\b",
     re.I,
 )
 
 ACTION_RULES = [
     ("cry_sit", r"\b(cry|cried|crying|sobbing|tears|weeping)\b"),
-    ("handover", r"\b(hand(?:ed|ing)?|offers?|offered|offering|passed|passing|extended|"
-                 r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into)|tucked .{0,30}? into)\b|"
+    ("handover", r"\b(hands?|hand(?:ed|ing)?|offers?|offered|offering|passed|passing|extended|"
+                 r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into))\b|"
                  r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
     ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slipped)\b"),
     ("shiver", r"\b(shiver(?:ed|ing|s)?|shaking|shook)\b"),
-    ("run", r"\b(ran|running|rushed|rushing|raced|sprinted|dashed|dashing|hurried|bolted|stormed (?:home|off|away))\b"),
+    ("run", r"\b(ran|running|rush(?:ed|ing)?|raced|sprint(?:ed|ing)?|dash(?:ed|ing)?|hurried|bolted|stormed (?:home|off|away))\b"),
     ("walk", r"\b(walk(?:ed|ing|s)?|stroll(?:ed|ing)?|wandered|wandering|hiked|hiking|stepped|stepping|marched|marching)\b"),
     ("sit", r"\b(sat|sitting|seated)\b"),
     ("hold_up", r"\b(held up|holding up|held it up|raised|lifted)\b"),
@@ -523,7 +523,8 @@ ACTION_RULES = [
 INTERACTION_VERB_RE = re.compile(
     r"\b(handed|handing|offered|offering|gave|giving|passed|passing|held|holding|hugged|hugging|nudged|pushed|"
     r"showed|showing|told|asked|shared|sharing|waved to|waved at|smiled at|looked at|glanced at|watched|noticed|saw|"
-    r"sat beside|stood beside|waited with|walked with|reached for|pulled|took|tossed to|accepted)\b",
+    r"sat beside|stood beside|waited with|walked with|reached for|pulled|took|tossed to|accepted|"
+    r"watch(?:es|ed|ing)?|notic(?:e|es|ed|ing)|hands?|offers?|offering|plac(?:e|es|ed|ing)|throws?|throwing|retriev\w*|open\w*|unlock\w*)\b",
     re.I,
 )
 
@@ -535,6 +536,8 @@ AMBIGUOUS_WORDS = {"rose", "grace", "hope", "june", "may", "mark", "frank", "max
 
 
 def strip_figurative(text: str) -> str:
+    # Spoken dialogue / letter text does not put its props, weather or places on screen.
+    text = re.sub(r"‘[^‘]{1,400}?’(?!\w)|“[^”]{1,400}”|\"[^\"]{1,400}\"|(?<!\w)'[^']{1,400}'(?!\w)", " ", text)
     text = (text.replace("\u2011", "-").replace("\u2010", "-").replace("\u2013", "-")
                 .replace("\u2014", "-").replace("\u2019", "'").replace("\u2018", "'"))
     out = SIMILE_RE.sub(" ", text)
@@ -651,7 +654,7 @@ def infer_location(clean: str, cur_world: str) -> tuple[str, str] | None:
         else:
             hits.append((m.start(), 4, "bridge_town", "town_square"))
     # "icy water" / "the water" stays in the active water world
-    for m in re.finditer(r"\b(icy water|water's edge|the water)\b", low):
+    for m in re.finditer(r"\b(icy water|water's edge|the water|water)\b", low):
         if cur_world == "harbor_street":
             hits.append((m.start(), 4, "harbor_street", "harbor_wide"))
         elif cur_world == "bridge_town":
@@ -661,7 +664,7 @@ def infer_location(clean: str, cur_world: str) -> tuple[str, str] | None:
     hits.sort(key=lambda h: (h[0], h[1]))
     world = hits[0][2]
     same = [h for h in hits if h[2] == world]
-    generic = {"room_wide", "forest_wide", "harbor_wide"}
+    generic = {"room_wide", "forest_wide", "harbor_wide", "bridge_wide"}
     specific = [h for h in same if h[3] not in generic]
     pool = specific or same
     pool.sort(key=lambda h: (h[0], h[1]))
@@ -685,12 +688,19 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
     group_active = group_leads or bool(
         re.search(
             r"(?<!where )(?<!when )(?<!that )(?<!remembering )(?<!reminding )\b(?:we|us|our)\s+"
-            r"(?:walked|sat|stood|laughed|shared|watched|ran|went|held|hugged|smiled|stayed|waited|talked|joked|pushed|swung|both)\b",
+            r"(?:all\s+)?(?:walked|sat|stood|laughed|shared|share|watched|ran|went|held|hugged|smiled|stayed|waited|talked|joked|pushed|swung|both)\b",
             clean,
             re.I,
         )
     )
     parts: set[str] = {actor}
+    for role in ("partner", "third"):
+        nm = names[role]
+        if nm and re.search(rf"\b{re.escape(nm)}\s+and\s+(?:i|me)\b|\b(?:i|me)\s+and\s+{re.escape(nm)}\b", clean, re.I):
+            parts.add(role)
+            parts.add("hero")
+    if re.search(r"\b(?:between us|to me|with me|at me|for me)\b", clean, re.I):
+        parts.add("hero")
     if group_active:
         parts |= {"hero", "partner"}
         if "third" in present and re.search(rf"\b{re.escape(names['third'].lower())}\b", clean, re.I):
@@ -731,6 +741,20 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
     }.get(key, actor)
 
 
+def _who_from_roles(parts: set[str]) -> str:
+    parts = {p for p in parts if p in ("hero", "partner", "third")}
+    key = tuple(sorted(parts))
+    return {
+        ("hero",): "hero",
+        ("partner",): "partner",
+        ("third",): "third",
+        ("hero", "partner"): "duo",
+        ("hero", "third"): "hero_third",
+        ("partner", "third"): "partner_third",
+        ("hero", "partner", "third"): "crowd",
+    }.get(key, "hero")
+
+
 def parse_action(clean: str) -> str:
     for action, pat in ACTION_RULES:
         if re.search(pat, clean, re.I):
@@ -740,7 +764,15 @@ def parse_action(clean: str) -> str:
 
 def _prop_owner(prop_text: str, pos: int, prose: dict, cast: dict, actor: str, start_role: str | None) -> tuple[str, bool]:
     window = prop_text[max(0, pos - 55) : pos]
-    mentions = _mentions(window, prose, cast, start_role)
+    # In "Lily offers me a fresh loaf" / "hands me a key", the recipient pronoun is not the holder.
+    owner_window = re.sub(
+        r"\b(?:hand(?:s|ed|ing)?|offer(?:s|ed|ing)?|pass(?:es|ed|ing)?|extend(?:s|ed|ing)?|held out|reaching out)\s+"
+        r"(?:me|him|her|us|them)\b[^.,;!?]{0,26}",
+        " ",
+        window,
+        flags=re.I,
+    )
+    mentions = _mentions(owner_window, prose, cast, start_role)
     owner = actor
     if mentions:
         _, role, _ = mentions[-1]
@@ -763,6 +795,11 @@ def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str 
                 continue
             around = prop_text[max(0, m.start() - 42) : min(len(prop_text), m.end() + 28)]
             owner, possessive = _prop_owner(prop_text, m.start(), prose, cast, actor, start_role)
+            after = prop_text[m.end() : m.end() + 48]
+            if re.match(r"\s*(?:\w+\s+){0,2}(?:from|in|inside|on|of)\s+(?:the\s+)?", after):
+                am = _mentions(after, prose, cast, actor)
+                if am:
+                    owner = am[0][1]
             cue_hit = bool(PROP_CUE_RE.search(around)) or bool(re.search(r"\bslipped\b.{0,25}\b(?:toward|to)\b", around))
             has_cue = cue_hit or possessive
             if not has_cue:
@@ -877,7 +914,7 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
             who = actor
         action = parse_action(clean)
 
-        world, scene = _choose_scene(clean, txt, loc, cur_world, who, actor, action, prev_scene, cur_world, prev_rooted)
+        world, scene = _choose_scene(clean, txt, loc, cur_world, who, actor, action, prev_scene, cur_world, prev_had_loc)
         # keep motion continuity for beats describing the run itself ("footsteps splashed...")
         if loc is None and action == "idle" and prev_scene == "bridge_run" and actor == "hero" and re.search(
             r"\b(footsteps?|splash\w*|puddle\w*|pounded|pounding)\b", txt
@@ -932,13 +969,20 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
         if not props and action in ("handover", "hold_up") and re.search(r"\b(it|its|half|that|this)\b", txt):
             if last_props.get(actor):
                 props[actor] = last_props[actor]
-        visible_roles = WHO_ROLES.get(who, {"hero", "partner"})
+        visible_roles = set(WHO_ROLES.get(who, {"hero", "partner"}))
+        if props:
+            for owner in list(props):
+                if owner not in visible_roles:
+                    visible_roles.add(owner)
+            if action == "handover" and len(props) == 1:
+                owner = next(iter(props))
+                if owner != actor:
+                    actor = owner
+            visible_roles.add(actor)
+            who = _who_from_roles(visible_roles)
         for role in list(props):
             if role not in visible_roles:
-                if actor not in props:
-                    props[actor] = props.pop(role)
-                else:
-                    props.pop(role)
+                props.pop(role)
         last_props = dict(props)
 
         actions = {"hero": "idle", "partner": "idle", "third": "idle"}
@@ -1275,7 +1319,7 @@ def main():
         assert segs[15]["scene"] == "bridge_run" and segs[15]["hero_action"] == "run" and segs[15]["hero_prop"] == "umbrella"
         assert segs[16]["world"] == "bridge_town", "comparison 'waves against the pier' must not teleport to harbor"
         assert segs[17]["world"] == "harbor_street" and segs[17]["partner_prop"] == "lantern"
-        assert segs[18]["scene"] == "pier_boat" and segs[18]["who"] == "duo" and segs[18]["hero_prop"] == "umbrella"
+        assert segs[18]["scene"] == "pier_boat" and segs[18]["who"] == "duo" and segs[18]["hero_action"] == "handover"
         assert segs[19]["scene"] == "harbor_walk" and segs[19]["who"] == "duo"
         assert segs[20]["scene"] == "river_view" and segs[20]["light"] == "sunrise"
         assert segs[-1]["light"] == "sunrise" and segs[-1]["world"] == "bridge_town"
