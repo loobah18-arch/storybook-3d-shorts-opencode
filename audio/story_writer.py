@@ -323,7 +323,8 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "OUTPUT FORMAT (NO JSON, NO MARKDOWN, NO BULLETS):\n"
         "Line 1: TITLE: <Short 3-5 word title>\n"
         "Line 2: PREMISE: <One crisp sentence summary>\n"
-        "Line 3: CAST: <HeroName>:<male|female> | <PartnerName>:<male|female> | <ThirdName>:<male|female>\n"
+        "Line 3: CAST: <HeroName>:<male|female> | <PartnerName>:<male|female> | <ThirdName>:<male|female> "
+        "(simple human first names like Owen, Mara, Toby — never role labels like CuriousKid or WarmNeighbor)\n"
         "Then blank line, then EXACTLY 22 numbered spoken beats (18-23 words each, 2-3 short crisp sentences per beat):\n"
         "1. ...\n...\n22. <final warm line speaking straight to 'you'>\n\n"
         "ONLY USE PLACES & OBJECTS OUR 4 REUSABLE 3D WORLDS CAN FILM:\n"
@@ -508,6 +509,7 @@ PROP_CUE_RE = re.compile(
     r"lift\w*|rais\w*|offer\w*|hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|flicker\w*|trembl\w*|"
     r"pick\w*|wav\w*|accepted|shar\w*|sets?|pour\w*|stir\w*|drag\w*|pull(?:s|ed|ing)?|wore|wearing|plac(?:e|es|ed|ing)|read(?:s|ing)?|"
     r"leav(?:e|es|ing)|pocket\w*|bring(?:s|ing)?|slipped|hung|hang(?:s|ing)?|flar(?:e|es|ed|ing)|fit(?:s|ted)?|"
+    r"ey(?:e|es|ed|ing)|glow\w*|rattl\w*|"
     r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*)\b",
     re.I,
 )
@@ -518,7 +520,7 @@ PROP_OFFER_RE = re.compile(
 
 ACTION_RULES = [
     ("cry_sit", r"\b(cry|cried|crying|sobbing|tears|weeping)\b"),
-    ("handover", r"\b(hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|offers?|offered|offering|passed|passing|extended|"
+    ("handover", r"\b(hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|hand(?:s|ed|ing)?\s+(?:the\s+)?(?:kid|child|boy|girl|neighbor|friend|[A-Z][a-z]+)\b|offers?|offered|offering|passed|passing|extended|"
                  r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into))\b|"
                  r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
     ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slip(?:s|ped|ping)?)\b"),
@@ -539,7 +541,8 @@ INTERACTION_VERB_RE = re.compile(
     r"watch(?:es|ed|ing)?|notic(?:e|es|ed|ing)|hands?|offers?|offering|plac(?:e|es|ed|ing)|throws?|throwing|retriev\w*|open\w*|unlock\w*|"
     r"greet(?:s|ed|ing)?|pour(?:s|ed|ing)?|smil(?:e|es|ed|ing) at|nod(?:s|ded|ding)? at|"
     r"grab(?:s|bed|bing)?|reach(?:es|ed|ing)? for|stands? beside|leap(?:s|ed|ing)?|shield(?:s|ed|ing)?|laugh(?:s|ed|ing)? with|"
-    r"hand(?:s|ed|ing)?\s+(?:me|him|her|us|them)|gift(?:ed|s|ing)?)\b",
+    r"hand(?:s|ed|ing)?\s+(?:me|him|her|us|them)|gift(?:ed|s|ing)?|ask(?:s|ed|ing)?|join(?:s|ed|ing)?|"
+    r"whisper(?:s|ed|ing)?|panic(?:s|ked|king)?|recall(?:s|ed|ing)?|repl(?:y|ies|ied|ying)|answer(?:s|ed|ing)?)\b",
     re.I,
 )
 
@@ -563,8 +566,10 @@ def strip_figurative(text: str) -> str:
 
 def _name_re(name: str) -> str:
     nm = name.strip().lower()
-    if nm in AMBIGUOUS_WORDS:
-        return rf"\b{re.escape(nm)}\b"
+    parts = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", name.strip())
+    if len(parts) > 1 and "".join(parts).lower() == nm.replace(" ", ""):
+        # CamelCase role names ("CuriousKid") should match "curious kid" and "CuriousKid".
+        return r"\b" + r"\s*".join(re.escape(pt.lower()) for pt in parts) + r"\b"
     return rf"\b{re.escape(nm)}\b"
 
 
@@ -586,6 +591,14 @@ def _mentions(text: str, prose: dict, cast: dict, start_role: str | None = None)
     for role, pat in ROLE_ALIASES:
         for m in re.finditer(pat, text, re.I):
             raw.append((m.start(), "role", role))
+    for role in ("hero", "partner", "third"):
+        nl = names[role].lower().replace(" ", "")
+        if any(w in nl for w in ("kid", "child", "boy", "girl")):
+            for m in re.finditer(r"\b(?:the\s+|a\s+|little\s+)?(?:kid|child|boy|girl)\b", text, re.I):
+                raw.append((m.start(), "role", role))
+        if any(w in nl for w in ("neighbor", "neighbour", "friend")):
+            for m in re.finditer(r"\b(?:the\s+|a\s+|warm\s+)?(?:neighbor|neighbour|friend)\b", text, re.I):
+                raw.append((m.start(), "role", role))
     for m in HERO_PRO.finditer(text):
         raw.append((m.start(), "role", "hero"))
     for m in GROUP_PRO.finditer(text):
@@ -745,6 +758,23 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
                 parts.add(cands[0] if len(cands) == 1 else "third")
             else:
                 parts |= {"partner", "third"}
+    for pos0, role0, end0 in _mentions(clean, prose, cast, start_role):
+        if role0 == actor or role0 in parts:
+            continue
+        if clean[end0 : end0 + 2].lower() == "'s":
+            continue
+        if PREP_BEFORE.search(clean[max(0, pos0 - 14) : pos0]):
+            continue
+        after = clean[end0 : end0 + 40]
+        if re.match(
+            r"^\s*(?:,\s*[^,]{1,22},\s*)?(?:[A-Za-z']+\s+){0,3}(?:is|are|was|were|has|have|had|looks?|seems?|smiles?|laughs?|giggles?|nods?|waves?|"
+            r"asks?|says?|whispers?|shouts?|panics?|stares?|watches?|steps?|walks?|runs?|stands?|sits?|enters?|joins?|offers?|holds?|carries|"
+            r"brings?|takes?|grabs?|hugs?|pulls?|picks?|turns?|opens?|closes?|kneels?|falls?|comes?|goes?|follows?|waits?|stays?|feels?|"
+            r"recalls?|answers?|replies?)\b",
+            after,
+            re.I,
+        ):
+            parts.add(role0)
     if re.search(r"\b(?:three of us|all three|the three of us|us three)\b", clean, re.I):
         parts |= {"hero", "partner", "third"}
     parts = {p for p in parts if p in ("hero", "partner", "third")}
@@ -793,7 +823,7 @@ def _prop_owner(prop_text: str, pos: int, prose: dict, cast: dict, actor: str, s
     # In "Lily offers me a fresh loaf" / "hands me a key", the recipient pronoun is not the holder.
     owner_window = re.sub(
         r"\b(?:hand(?:s|ed|ing)?|offer(?:s|ed|ing)?|pass(?:es|ed|ing)?|extend(?:s|ed|ing)?|held out|reaching out)\s+"
-        r"(?:me|him|her|us|them)\b[^.,;!?]{0,26}",
+        r"(?:me|him|her|us|them|(?:the\s+|a\s+)?(?:kid|child|boy|girl|neighbor|friend))\b[^.,;!?]{0,26}",
         " ",
         window,
         flags=re.I,
@@ -810,7 +840,7 @@ def _prop_owner(prop_text: str, pos: int, prose: dict, cast: dict, actor: str, s
     return owner, possessive
 
 
-def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str | None) -> dict[str, str]:
+def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str | None, main_prop: str | None = None) -> dict[str, str]:
     """Map role -> prop for props explicitly held/used in this beat."""
     low = text.lower()
     prop_text = re.sub(r"\bbell[\s-]*keepers?\b", "bellkeeper", low)
@@ -837,7 +867,7 @@ def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str 
             found.setdefault(owner, []).append((score, prop))
     result: dict[str, str] = {}
     for role, items in found.items():
-        items.sort(key=lambda x: (-x[0],))
+        items.sort(key=lambda x: (-x[0], 0 if main_prop and x[1] == main_prop else 1))
         result[role] = items[0][1]
     return result
 
@@ -907,7 +937,7 @@ def _time_word(txt: str, word_pat: str) -> bool:
     return False
 
 
-def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: dict | None = None):
+def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: dict | None = None, main_prop: str | None = None):
     n = len(segs)
     if cast is None:
         cast = {role: {"gender": prose["genders"][i]} for i, role in enumerate(("hero", "partner", "third"))}
@@ -998,11 +1028,13 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
         elif re.search(r"\b(autumn leaves|falling leaves|leaves fell|leaves drifting|leaves are falling)\b", txt):
             weather = "leaves"
         if re.search(
-            r"\b(storm (?:subsides|fades|passes|breaks)|rain (?:stops|fades|eases|clears|dies)|clouds? (?:part|clear|break)|"
+            r"\b(storm (?:subsid\w*|fades?|passes|breaks)|rain (?:stops?|fades?|eases?|clears?|dies)|clouds? (?:part|clear|break)|"
             r"sky (?:brightens|clears)|sun(?:light)? (?:breaks|peeks|returns|comes out))\b",
             txt,
         ) and not snow_hit:
             weather = "clear"
+            if light == "storm":
+                light = "golden"
         if weather == "snow" and light in ("morning", "day"):
             light = "snowy"
         if re.search(r"\b(thunder|lightning)\b", txt):
@@ -1012,13 +1044,14 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
             _time_word(txt, r"\b(dawn|daybreak|first light)\b") or _time_word(txt, r"\bsunrise\b")
         ):
             light = "golden"
-        if light == "sunrise" and weather in ("rain", "snow", "fog"):
+        explicit_wx = snow_hit or rain_hit or bool(re.search(r"\b(fog|foggy|mist|misty)\b", txt))
+        if light == "sunrise" and weather in ("rain", "snow", "fog") and not explicit_wx:
             weather = "clear"
         cur_weather = weather
         s["light"], s["weather"] = light, weather
 
         # Props: only what a visible character is actually holding/using in this beat
-        props = _find_props(clean, prose, cast, actor, recent_before)
+        props = _find_props(clean, prose, cast, actor, recent_before, main_prop)
         if not props and action in ("handover", "hold_up") and re.search(r"\b(it|its|half|that|this)\b", txt):
             if last_props.get(actor):
                 props[actor] = last_props[actor]
@@ -1131,9 +1164,18 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
     # Final beat: sunrise in the world the story actually ended in (never teleport worlds)
     last = segs[-1]
     last["light"] = "sunrise"
-    last["weather"] = "clear"
-    last["rain"], last["thunder"] = False, False
-    last["sfx"] = "birds"
+    last_low = strip_figurative(last["text"]).lower()
+    if re.search(r"\b(snow|snowing|snowflakes?|snowstorm)\b", last_low) and not re.search(r"\b(melt|melted|melting)\b", last_low):
+        last["weather"] = "snow"
+    elif re.search(r"\b(rain|raining|downpour|drizzle)\b", last_low):
+        last["weather"] = "rain"
+    elif re.search(r"\b(fog|foggy|mist|misty)\b", last_low):
+        last["weather"] = "fog"
+    else:
+        last["weather"] = "clear"
+    last["rain"], last["thunder"] = last["weather"] == "rain", False
+    if last["weather"] == "clear":
+        last["sfx"] = "birds"
     last["mood"] = "hope"
     last["rate"], last["pitch"], last["pause_after"] = "+3%", "-1Hz", 0.85
     final_world = last["world"]
@@ -1206,7 +1248,7 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
         role: build_character_look(prose["names"][i], prose["genders"][i], role, story_text, rng)
         for i, role in enumerate(("hero", "partner", "third"))
     }
-    apply_consistency(segs, prose, pref_weather, cast)
+    apply_consistency(segs, prose, pref_weather, cast, prop_key)
     sid = f"{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d')}_{slugify(prose['title'])}"
     return {
         "id": sid,
