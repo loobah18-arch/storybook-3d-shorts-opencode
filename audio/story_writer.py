@@ -498,23 +498,27 @@ LOCATION_RULES = [
 
 PROP_CUE_RE = re.compile(
     r"\b(clutch\w*|hold(?:s|ing)?|held|carry(?:ing)?|carried|grip(?:s|ping)?|hugg\w*|tuck\w*|kept|keeps?|keeping|"
-    r"lift\w*|rais\w*|offer\w*|hand(?:ed|ing|s)?|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|"
-    r"pick\w*|wav\w*|accepted|shar\w*|sets?|poured|pouring|wore|wearing|plac(?:e|es|ed|ing)|read(?:s|ing)?|"
+    r"lift\w*|rais\w*|offer\w*|hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|flicker\w*|trembl\w*|"
+    r"pick\w*|wav\w*|accepted|shar\w*|sets?|pour\w*|stir\w*|drag\w*|pull(?:s|ed|ing)?|wore|wearing|plac(?:e|es|ed|ing)|read(?:s|ing)?|"
     r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed)\b",
+    re.I,
+)
+PROP_OFFER_RE = re.compile(
+    r"\b(offer\w*|hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|pass(?:ed|ing)\b|held out|gave|given|slipped\b)",
     re.I,
 )
 
 ACTION_RULES = [
     ("cry_sit", r"\b(cry|cried|crying|sobbing|tears|weeping)\b"),
-    ("handover", r"\b(hands?|hand(?:ed|ing)?|offers?|offered|offering|passed|passing|extended|"
+    ("handover", r"\b(hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|offers?|offered|offering|passed|passing|extended|"
                  r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into))\b|"
                  r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
     ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down|slipped)\b"),
-    ("shiver", r"\b(shiver(?:ed|ing|s)?|shaking|shook)\b"),
+    ("shiver", r"\b(shiver(?:ed|ing|s)?|shaking|shook|shakes?|trembl\w*)\b"),
     ("run", r"\b(ran|running|rush(?:ed|ing)?|raced|sprint(?:ed|ing)?|dash(?:ed|ing)?|hurried|bolted|stormed (?:home|off|away))\b"),
-    ("walk", r"\b(walk(?:ed|ing|s)?|stroll(?:ed|ing)?|wandered|wandering|hiked|hiking|stepped|stepping|marched|marching)\b"),
-    ("sit", r"\b(sat|sitting|seated)\b"),
-    ("hold_up", r"\b(held up|holding up|held it up|raised|lifted)\b"),
+    ("walk", r"\b(walk(?:ed|ing|s)?|stroll(?:ed|ing)?|wandered|wandering|hiked|hiking|step(?:s|ped|ping)?|strolling|marched|marching)\b"),
+    ("sit", r"\b(sat|sit|sits|sitting|seated)\b"),
+    ("hold_up", r"\b(held up|holding up|held it up|lift(?:s|ed|ing)?|rais(?:e|es|ed|ing)?)\b"),
     ("wave", r"\b(wav(?:ed|ing)|beckon(?:ed|ing)?)\b"),
     ("look_back", r"\b(look(?:ed|ing)? back|glanc(?:ed|ing) back|turn(?:ed|ing) back)\b"),
     ("cheer", r"\b(cheer(?:ed|ing)?|laugh(?:ed|ing)?|giggl(?:ed|ing)|pushed each other|swung|joked)\b"),
@@ -524,7 +528,8 @@ INTERACTION_VERB_RE = re.compile(
     r"\b(handed|handing|offered|offering|gave|giving|passed|passing|held|holding|hugged|hugging|nudged|pushed|"
     r"showed|showing|told|asked|shared|sharing|waved to|waved at|smiled at|looked at|glanced at|watched|noticed|saw|"
     r"sat beside|stood beside|waited with|walked with|reached for|pulled|took|tossed to|accepted|"
-    r"watch(?:es|ed|ing)?|notic(?:e|es|ed|ing)|hands?|offers?|offering|plac(?:e|es|ed|ing)|throws?|throwing|retriev\w*|open\w*|unlock\w*)\b",
+    r"watch(?:es|ed|ing)?|notic(?:e|es|ed|ing)|hands?|offers?|offering|plac(?:e|es|ed|ing)|throws?|throwing|retriev\w*|open\w*|unlock\w*|"
+    r"greet(?:s|ed|ing)?|pour(?:s|ed|ing)?|smil(?:e|es|ed|ing) at|nod(?:s|ded|ding)? at)\b",
     re.I,
 )
 
@@ -688,7 +693,7 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
     group_active = group_leads or bool(
         re.search(
             r"(?<!where )(?<!when )(?<!that )(?<!remembering )(?<!reminding )\b(?:we|us|our)\s+"
-            r"(?:all\s+)?(?:walked|sat|stood|laughed|shared|share|watched|ran|went|held|hugged|smiled|stayed|waited|talked|joked|pushed|swung|both)\b",
+            r"(?:all\s+)?(?:walked|sat|stood|laughed|shared|share|watched|ran|went|held|hugged|smiled|stayed|waited|talked|joked|pushed|swung|both|step(?:s|ped|ping)?|stroll(?:ed|ing)?|smil(?:e|ed|ing)|laugh(?:ed|ing)?|swing(?:s|ing)?|danc(?:e|ed|ing))\b",
             clean,
             re.I,
         )
@@ -793,6 +798,9 @@ def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str 
         for m in re.finditer(pat, prop_text):
             if re.search(r"\b(no|never|without|nothing|empty)\s+(?:a\s+|an\s+|the\s+)?$", prop_text[max(0, m.start() - 18) : m.start()]):
                 continue
+            before_prop = prop_text[max(0, m.start() - 42) : m.start()]
+            if re.search(r"\b(?:story|tale|memory|thought|dream|idea|sound)\s+of\b[^.,;!?]{0,31}$", before_prop, re.I):
+                continue
             around = prop_text[max(0, m.start() - 42) : min(len(prop_text), m.end() + 28)]
             owner, possessive = _prop_owner(prop_text, m.start(), prose, cast, actor, start_role)
             after = prop_text[m.end() : m.end() + 48]
@@ -804,7 +812,7 @@ def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str 
             has_cue = cue_hit or possessive
             if not has_cue:
                 continue
-            score = (2 if possessive else 0) + (2 if cue_hit else 0)
+            score = (2 if possessive else 0) + (2 if cue_hit else 0) + (2 if PROP_OFFER_RE.search(around) else 0)
             found.setdefault(owner, []).append((score, prop))
     result: dict[str, str] = {}
     for role, items in found.items():
@@ -823,10 +831,6 @@ def _choose_scene(clean: str, text_low: str, loc: tuple[str, str] | None, cur_wo
                 scene = "bridge_run"
             else:
                 scene = "duo_bridge" if prev_scene in ("bridge_wide", "duo_bridge") else "bridge_wide"
-        elif base == "forest_walk":
-            scene = "forest_walk" if action in ("walk", "run") else "forest_wide"
-        elif base == "harbor_walk":
-            scene = "harbor_walk" if action in ("walk", "run") else "harbor_wide"
         elif base == "forest_wide" and action in ("walk", "run"):
             scene = "forest_walk"
         return scene_world(scene), scene
@@ -909,7 +913,9 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
             actor = _subject(clean, prose, cast, recent_before, prev_actor)
             who = _who_for(original, clean, actor, prose, cast, recent_before)
         else:
-            actor, who = prev_actor, (prev_who or "duo")
+            # Pure atmosphere line: show the hero (or the pair if they were together), never a random third party.
+            actor = "hero"
+            who = prev_who if prev_who in ("duo", "crowd", "hero_third", "partner_third") else "hero"
         if actor not in WHO_ROLES.get(who, {"hero", "partner"}):
             who = actor
         action = parse_action(clean)
@@ -1305,7 +1311,7 @@ def main():
         segs = st["segments"]
         assert segs[0]["world"] == "harbor_street" and segs[0]["scene"] == "pier_boat"
         assert segs[0]["light"] == "dusk" and segs[0]["hero_prop"] == "teacup"
-        assert segs[1]["world"] == "harbor_street" and segs[1]["scene"] == "harbor_wide"
+        assert segs[1]["world"] == "harbor_street" and segs[1]["scene"] == "harbor_walk"
         assert segs[5]["scene"] == "town_window" and segs[5]["actor"] == "third" and segs[5]["third_action"] == "wave"
         assert segs[6]["world"] == "forest_trail" and segs[6]["scene"] == "forest_walk" and segs[6]["who"] == "duo"
         assert segs[7]["scene"] == "forest_pond" and segs[7]["partner_prop"] is None
