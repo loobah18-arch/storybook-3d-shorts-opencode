@@ -1,16 +1,21 @@
 {
   "used_ids": [
-    "20261223_snowbound_bread_bond"
+    "20261223_snowbound_bread_bond",
+    "20261223_fog_bell_whisper"
   ],
   "used_titles": [
-    "Snowbound Bread Bond"
+    "Snowbound Bread Bond",
+    "Fog Bell Whisper"
   ],
   "used_names": [
     "Alex",
-    "Rowan"
+    "Rowan",
+    "Owen",
+    "Mara"
   ],
   "used_archetypes": [
-    "bridge_bell"
+    "bridge_bell",
+    "forest_notebook"
   ],
   "runs": [
     {
@@ -20,6 +25,14 @@
       "archetype": "bridge_bell",
       "prop_focus": "bread",
       "source": "groq:openai/gpt-oss-120b"
+    },
+    {
+      "date": "2026-12-23T11:48:01.866478Z",
+      "id": "20261223_fog_bell_whisper",
+      "title": "Fog Bell Whisper",
+      "archetype": "forest_notebook",
+      "prop_focus": "bell",
+      "source": "groq:openai/gpt-oss-20b"
     }
   ]
 }

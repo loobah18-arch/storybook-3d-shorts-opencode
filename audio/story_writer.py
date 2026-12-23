@@ -109,10 +109,30 @@ UNFILMABLE_WORDS = [
     "laptop", "computer", "television", "video game",
 ]
 
+# Outline/prompt language that makes narration sound like a beat sheet instead of a person talking.
+PROMPT_PATTERNS = [
+    r"\bi(?:'m| am)?\s+introduc(?:e|es|ed|ing)\s+myself\b",
+    r"\bintroduc(?:e|es|ed|ing)\s+(?:me|myself)\b",
+    r"\b(?:my|her|his|our|their|the)\s+quirk\b",
+    r"\b(?:my|her|his|our|their|the)\s+partner\b",
+    r"\b(?:main|visual)\s+prop\b",
+    r"\bsignature\s+weather\b",
+    r"\b(?:the\s+)?premise\b",
+    r"\bact\s+arc\b",
+    r"\bthis\s+story\b",
+    r"\bthe\s+story\s+(?:follows|begins|is\s+about)\b",
+    r"\bdear\s+friend,?\s+remember\b",
+    r"\bfirst[- ]person\b",
+    r"\bthird[- ]person\b",
+    r"\bin\s+this\s+(?:scene|beat|story)\b",
+    r"\bthe\s+narrator\b",
+    r"\b(?:beat|shot)\s+\d+\b",
+]
+
 ARCHETYPES = [
     ("lighthouse_friend", "me (a young harbor keeper) and my quiet friend who checks the pier lamp every dusk"),
     ("tea_and_fireplace", "me and my stubborn older neighbor who pours two hot teacups by the hearth every rainstorm"),
-    ("forest_notebook", "me and a shy book-lover who leaves secret notes on the mossy forest log"),
+    ("forest_notebook", "me and a shy friend who loves books and leaves secret notes on the mossy forest log"),
     ("umbrella_habit", "me and my best friend who keeps pretending they don't need an umbrella"),
     ("baker_bread", "me and a warm-hearted friend who brings fresh bread along the snowy harbor lane"),
     ("bridge_bell", "me and the grumpy bell-keeper who sits beside the old bridge railing"),
@@ -318,17 +338,25 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
     banned_titles = history.get("used_titles", [])[-25:]
     banned_names = history.get("used_names", [])[-40:]
     system = (
-        "You are an unforgettable animated short-film storyteller. Write ONE 100% original, warm, deeply emotional "
-        "first-person spoken story (~390-465 words total, around 2–2.5 minutes spoken) like a friend talking straight to you.\n"
+        "You are a warm, natural spoken storyteller. Write ONE original, heartfelt 22-beat story (~380-460 words, about 2-2.5 minutes spoken) "
+        "in first person, like a real person sitting across the table telling a friend what actually happened — not a synopsis, not an outline, not a prompt.\n"
         "OUTPUT FORMAT (NO JSON, NO MARKDOWN, NO BULLETS):\n"
         "Line 1: TITLE: <Short 3-5 word title>\n"
-        "Line 2: PREMISE: <One crisp sentence summary>\n"
+        "Line 2: PREMISE: <One crisp first-person sentence: 'I ...'>\n"
         "Line 3: CAST: <HeroName>:<male|female> | <PartnerName>:<male|female> | <ThirdName>:<male|female> "
         "(3 DISTINCT simple human first names like Owen, Mara, Toby — never role labels like CuriousKid or WarmNeighbor)\n"
-        "IMPORTANT: HeroName is the narrator ('I') of the first-person story. In all 22 beats always call the hero 'I'/'me'/'my'; "
-        "NEVER write 'my friend <HeroName>' or refer to <HeroName> in third person. Only PartnerName and ThirdName act as other named characters.\n"
-        "Then blank line, then EXACTLY 22 numbered spoken beats (18-23 words each, 2-3 short crisp sentences per beat):\n"
-        "1. ...\n...\n22. <final warm line speaking straight to 'you'>\n\n"
+        "HeroName is the narrator ('I'). NEVER write 'my friend <HeroName>' or refer to <HeroName> in third person. "
+        "PartnerName and ThirdName are other named people; the narrator still says what I saw, said, felt and did.\n"
+        "Then blank line, then EXACTLY 22 numbered spoken beats (17-25 words each, 2-3 short natural sentences per beat):\n"
+        "1. ...\n...\n22. <simple warm first-person ending that naturally includes 'you'>\n\n"
+        "FIRST PERSON + HUMAN VOICE (critical):\n"
+        "- EVERY beat must be first person and contain an 'I/me/my/we/us/our' moment. At least 14 beats must have 'I' or 'we' doing the action — never a beat that only describes other people or scenery.\n"
+        "- Tell it mostly in past tense, like a memory you're recounting. Use contractions, varied sentence lengths, small specific human details, and real spoken dialogue when someone talks.\n"
+        "- Show it, don't label or summarize it. BAD: 'I introduce myself to Mara at the cozy room, a warm hearth crackling beside my teacup.' BAD: 'She tells me her quirk: she carries a small brass bell.' "
+        "GOOD: 'I finally told Mara my name by the hearth, and she laughed because she'd already guessed it from my muddy boots.' "
+        "GOOD: 'Mara pulled a tiny brass bell from her coat pocket. \"My grandma rang this when I got lost,\" she said.'\n"
+        "- NEVER use outline or prompt words: 'introduce myself', 'my partner', 'her quirk', 'main prop', 'signature weather', 'premise', 'act arc', 'this story'. "
+        "No preachy moral or 'dear friend, remember...' ending, no purple prose, no clichés.\n\n"
         "ONLY USE PLACES & OBJECTS OUR 4 REUSABLE 3D WORLDS CAN FILM:\n"
         "1) Bridge town: chain bridge, wooden planks, river below, stone tower archway & balcony, cottage window, park swing, cobblestone square\n"
         "2) Forest trail: pine & oak trees, dirt trail, forest pond, mossy log seat, wooden footbridge\n"
@@ -337,25 +365,25 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "Weather: clear, rain, fog, snow, flower petals, falling autumn leaves.\n"
         "Props: lantern, umbrella, letter, flower, teacup, bell, key, book, paper boat, gift box, broom, basket, bread, snowball.\n"
         "FORBIDDEN: hospital, doctor, classroom, car, truck, bus, train, plane, phone, laptop, office, mall, timer.\n"
-        "FILMABLE BEATS (critical): each numbered beat must be ONE concrete moment in ONE of our 4 worlds, naming the place or continuing in the current place, with a clear character ('I'/he/she/a name) doing a visible action and using only listed props. Do NOT mention a place or weather only as a simile (bad: 'like a lighthouse', 'like sunrise over the harbor'); do NOT use abstract ideas or places we cannot film in one scene.\n"
-        "STYLE: Short natural American English. Contractions welcome. Real heart and humor. Zero poetic purple prose."
+        "FILMABLE BEATS (critical): each numbered beat must be ONE concrete moment in ONE of our 4 worlds, naming the place or continuing in the current place, with a clear character doing a visible action and using only listed props. Do NOT mention a place or weather only as a simile (bad: 'like a lighthouse', 'like sunrise over the harbor'); do NOT use abstract ideas or places we cannot film in one scene.\n"
+        "STYLE: Short natural American English. Contractions welcome. Real heart, small jokes, specific little details. Zero poetic purple prose."
     )
     hint = f"\nExtra hint: {seed_hint}\n" if seed_hint else ""
-    user = f"""Write a completely fresh 22-beat first-person story visiting at least 2 or 3 of our 4 worlds naturally:
-- Who: {arch_desc} (plus one warm neighbor or kid)
-- Shape: {shape_desc}
+    user = f"""Write a completely fresh 22-beat first-person story told out loud by 'me', visiting at least 2 or 3 of our 4 worlds naturally:
+- The people in my life (reveal them through real moments and talk — never paste these descriptions word for word): {arch_desc} (plus one warm neighbor or kid)
+- The emotional shape (guide only — NEVER write these labels): {shape_desc}
 - Main visual prop: {prop_key} ({prop_desc})
 - Signature weather: {pref_weather}{hint}
 - Banned old titles: {banned_titles}
 - Banned old names: {banned_names}
 
-Act arc across 22 beats:
-- Beats 1-4 (morning/day): Curiosity hook + the strange rule or habit.
-- Beats 5-8 (day): Introduce me ('I'), my partner (one real quirk), and the third person.
-- Beats 9-11 (golden/dusk): My stubborn mistake that hurts or separates us (sitting alone / quiet hearth).
-- Beats 12-14 (golden): One warm funny memory together (park swing, forest log, or pier boat).
-- Beats 15-17 ({pref_weather}/storm): Everything nearly falls apart; I run across the bridge or harbor in urgency.
-- Beats 18-22 (climax -> sunrise): One quiet brave act using {prop_key}, peaceful moment, warm sunrise ending speaking straight to 'you'."""
+How the memories flow (guide, not literal instructions):
+- Beats 1-4 (morning/day): A curious daily ritual I stumble on and can't explain.
+- Beats 5-8 (day): I show who I am, who I'm close to (one annoying or sweet habit), and how the third person fits in — through small real moments and maybe a line of talk.
+- Beats 9-11 (golden/dusk): I get stubborn and mess up; I sit alone with how much it hurt.
+- Beats 12-14 (golden): One warm, funny memory together (park swing, forest log, or pier boat).
+- Beats 15-17 ({pref_weather}/storm): I'm scared I've lost them; I run across the bridge or harbor to make it right.
+- Beats 18-22 (climax -> sunrise): One quiet brave act using {prop_key}, a peaceful moment together, warm sunrise ending that speaks straight to 'you' in a simple first-person line."""
     return system, user
 
 
@@ -408,9 +436,21 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     wc = sum(len(b.split()) for b in beats)
     if wc < 310 or wc > 520:
         return False, f"Word count {wc} outside 310-520"
-    joined = " ".join([title, prose["premise"]] + beats).lower()
-    if len(re.findall(r"\b(i|i'm|i've|i'd|i'll|my|me|mine)\b", " ".join(beats), re.I)) < 12:
-        return False, "Not first-person enough"
+    premise = prose.get("premise", "").strip()
+    if len(premise.split()) < 6 or not re.search(r"\b(?:I|I'm|I've|we|we're|our|my|me)\b", premise, re.I):
+        return False, f"Premise must be a first-person sentence, got: {premise!r}"
+    if re.search(r"\b(?:premise|story|theme|moral)\b", premise, re.I):
+        return False, f"Premise reads like an outline: {premise!r}"
+    joined = " ".join([title, premise] + beats).lower()
+    first_person_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|my|me|mine|we|we're|we've|we'd|we'll|our|ours|us)\b", re.I)
+    active_narrator_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|we|we're|we've|we'd|we'll)\b", re.I)
+    for i, b in enumerate(beats, 1):
+        if not first_person_re.search(b):
+            return False, f"Beat {i} is not first person"
+        if len(re.findall(r'["“”]', b)) % 2:
+            return False, f"Beat {i} has an unclosed quotation mark"
+    if sum(1 for b in beats if active_narrator_re.search(b)) < 14:
+        return False, "Narrator 'I' is not active enough across the beats"
     for i, b in enumerate(beats, 1):
         sb = b.strip()
         if not re.search(r'[.!?…]["\'”’)\]]*$', sb):
@@ -453,6 +493,9 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     for uw in UNFILMABLE_WORDS:
         if re.search(rf"\b{re.escape(uw)}\b", joined):
             return False, f"Unfilmable word: {uw!r}"
+    for pat in PROMPT_PATTERNS:
+        if re.search(pat, joined):
+            return False, f"Outline/prompt language in narration: {pat}"
     return True, ""
 
 
@@ -1456,33 +1499,44 @@ def main():
             "names": ["Owen", "Mara", "Toby"],
             "genders": ["male", "female", "male"],
             "beats": [
-                "In this town, every evening before dusk, someone sets two warm teacups beside the harbor pier lamp.",
+                "I used to watch someone set two warm teacups beside the harbor pier lamp every evening before dusk.",
                 "I always thought it was a prank until I watched the steam rise over the cold wet cobbles.",
-                "People walked past with hoods up. Nobody touched the extra mug. Nobody broke the quiet rule.",
+                "I watched people walk past with hoods up. Nobody touched the extra mug, and I never broke the quiet rule.",
                 "I'm Owen. I fix loose planks on the old bridge and hate admitting when I feel cold.",
-                "Mara lived in the blue cottage near the lighthouse. She laughed loudly and forgot her scarf every single morning.",
+                "I knew Mara from the blue cottage near the lighthouse. She laughed loudly and forgot her scarf every single morning.",
                 "Toby, her little brother, waved from the cottage window whenever my boots clattered down the square.",
                 "One windy afternoon we walked the forest trail together, kicking leaves beside the mossy wooden log.",
                 "We sat by the pond and joked about racing paper boats across the whole wide bay.",
                 "Then I got stubborn. I snapped at Mara over one tiny broken lantern clasp and stormed home alone.",
-                "She sat alone by the bridge planks in the mist, hugging her worn red book against her chest.",
+                "She sat alone by the bridge planks in the mist, hugging her worn red book against her chest, and I hated it.",
                 "Inside the cottage room I stared at the flickering fireplace hearth, feeling awful in the silence.",
                 "I couldn't stand how quiet the tea table looked with only one steaming mug sitting on the cloth.",
                 "Remembering our laugh on the park swing gave me one tight tug right in my chest.",
-                "Snow started falling over the harbor lane, covering the cobbles while the lighthouse beam swept across the water.",
-                "Rain turned thick and storm clouds rolled past the bridge towers. Thunder rattled the window panes.",
+                "I watched snow start falling over the harbor lane, covering the cobbles while the lighthouse beam swept across the water.",
+                "I pulled my coat tight as rain turned thick and storm clouds rolled past the bridge towers. Thunder rattled the window panes.",
                 "I grabbed the red umbrella, dashed out into the dark street, and ran across the slick wooden planks.",
                 "Every footstep splashed through puddles while my heart pounded harder than the waves against the pier.",
-                "There stood Mara by the bobbing rowboat, shivering hard while clutching that small brass lantern.",
+                "I saw Mara by the bobbing rowboat, shivering hard while clutching that small brass lantern.",
                 "I held the umbrella right over her shoulder and handed her the warm loaf of bread tucked inside my coat.",
                 "She blinked up in shock, let out a shaky laugh, and we walked straight home past the glowing window.",
                 "At dawn I stood above the river watching pink clouds spill gold across every tile roof in town.",
-                "If someone quietly keeps a warm cup waiting for you tonight, go sit beside them before sunrise.",
+                "I hope someone keeps a warm cup waiting for you tonight — go sit beside them before sunrise.",
             ],
         }
-        ok, err = validate_prose(sample, load_history(history_path))
+        ok, err = validate_prose(sample, {})
         if not ok:
             raise SystemExit(f"Self-test failed: {err}")
+        bad_meta = {**sample, "beats": list(sample["beats"])}
+        bad_meta["beats"][0] = "I introduce myself to Mara at the cozy room while she pours tea."
+        assert not validate_prose(bad_meta, {})[0], "outline phrase must be rejected"
+        bad_pov = {**sample, "beats": list(sample["beats"])}
+        bad_pov["beats"][0] = "The bell rings softly beside the mossy log in the forest trail."
+        assert not validate_prose(bad_pov, {})[0], "non-first-person beat must be rejected"
+        bad_premise = {**sample, "premise": "A foggy day, a bell, and a secret note."}
+        assert not validate_prose(bad_premise, {})[0], "outline-style premise must be rejected"
+        bad_quote = {**sample, "beats": list(sample["beats"])}
+        bad_quote["beats"][0] = 'I heard Mara say, "We should go home.'
+        assert not validate_prose(bad_quote, {})[0], "unbalanced quote must be rejected"
         st = assemble_story(sample, {"shots": []}, "test", "teacup", "snow", random.Random(42))
         assert st["cast"]["partner"]["gender"] == "female"
         assert "moustache" not in st["cast"]["partner"]
