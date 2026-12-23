@@ -521,8 +521,9 @@ PROP_CUE_RE = re.compile(
     r"lift\w*|rais\w*|offer\w*|hand(?:ed|ing)\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|giv\w*|gave|pass\w*|scoop\w*|wrap\w*|polish\w*|grab\w*|flicker\w*|trembl\w*|"
     r"pick\w*|wav\w*|accepted|shar\w*|sets?|pour\w*|stir\w*|drag\w*|pull(?:s|ed|ing)?|wore|wearing|plac(?:e|es|ed|ing)|read(?:s|ing)?|"
     r"leav(?:e|es|ing)|pocket\w*|bring(?:s|ing)?|slipped|hung|hang(?:s|ing)?|flar(?:e|es|ed|ing)|fit(?:s|ted)?|"
-    r"ey(?:e|es|ed|ing)|glow\w*|rattl\w*|"
-    r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*)\b",
+    r"\bey(?:e|es|ed|ing)\s+(?:the|a|an|his|her|my|their|it)\b|glow\w*|rattl\w*|palm\w*|cradl\w*|"
+    r"throw\w*|retriev\w*|open\w*|unlock\w*|peek\w*|sticking|poking|lies\s+(?:a|an|the)|toss\w*|shown|showed|flapp\w*|"
+    r"insert\w*|float\w*|glid\w*|sail\w*|balanc\w*)\b",
     re.I,
 )
 PROP_OFFER_RE = re.compile(
@@ -663,6 +664,9 @@ def _subject(text: str, prose: dict, cast: dict, start_role: str | None, fallbac
         before = text[max(0, pos - 22) : pos]
         if PREP_BEFORE.search(before):
             continue
+        # "My friend Mara arrives" -> the possessive "My" is not the subject.
+        if re.match(r"(?:my|our|his|her|its|their|your)\b", text[pos : pos + 7], re.I):
+            continue
         return role
     return fallback
 
@@ -676,11 +680,13 @@ def infer_location(clean: str, cur_world: str) -> tuple[str, str] | None:
             hits.append((m.start(), prio, world, scene))
     # window only counts when someone is at/through it, not when thunder rattles the panes
     win_re = re.compile(
-        r"\b(?:at|by|beside|from|through|near|looking out(?: of)?|staring out(?: of)?|gazing out(?: of)?)\s+"
+        r"\b(?:at|by|beside|from|through|near|against|outside|looking out(?: of)?|staring out(?: of)?|gazing out(?: of)?)\s+"
         r"(?:(?:the|a|an|her|his|my|our|their|its)\s+)?(?:(?:glowing|arched|cottage|little|small|town)\s+)?window\b|"
         r"\bwindow\s+(?:frame|sill|seat)\b",
         re.I,
     )
+    if cur_world == "cozy_room" and re.search(r"\bwindow\b", low) and not win_re.search(low):
+        hits.append((low.find("window"), 5, "cozy_room", "room_window"))
     for m in win_re.finditer(low):
         if re.search(r"\bcottage window\b|\btown window\b", low[max(0, m.start() - 8) : m.end()]):
             hits.append((m.start(), 5, "bridge_town", "town_window"))
@@ -688,8 +694,9 @@ def infer_location(clean: str, cur_world: str) -> tuple[str, str] | None:
             w = "cozy_room" if cur_world == "cozy_room" else "bridge_town"
             hits.append((m.start(), 5, w, "room_window" if w == "cozy_room" else "town_window"))
     # cobbles belong to whichever street world is active (harbor stays harbor, otherwise bridge town)
+    harbor_ctx = bool(re.search(r"\b(harbor|harbour|waterfront|pier|rowboats?|dock|sea|bay|lighthouse)\b", low))
     for m in re.finditer(r"\b(cobbles?|cobblestones?)\b", low):
-        if cur_world == "harbor_street":
+        if cur_world == "harbor_street" or harbor_ctx:
             hits.append((m.start(), 4, "harbor_street", "harbor_walk"))
         else:
             hits.append((m.start(), 4, "bridge_town", "town_square"))
@@ -734,6 +741,8 @@ def _who_for(text: str, clean: str, actor: str, prose: dict, cast: dict, start_r
         )
     )
     parts: set[str] = {actor}
+    if actor != "hero" and GROUP_PRO.search(clean):
+        parts.add("hero")
     for role in ("partner", "third"):
         nm = names[role]
         if nm and re.search(rf"\b{re.escape(nm)}\s+and\s+(?:i|me)\b|\b(?:i|me)\s+and\s+{re.escape(nm)}\b", clean, re.I):
@@ -840,15 +849,15 @@ def _prop_owner(prop_text: str, pos: int, prose: dict, cast: dict, actor: str, s
         window,
         flags=re.I,
     )
-    mentions = _mentions(owner_window, prose, cast, start_role)
-    owner = actor
-    if mentions:
-        _, role, _ = mentions[-1]
-        owner = role
     # possessive directly attached to the prop (Mara's lantern / her book / the bell-keeper's lantern)
     pron_poss = bool(re.search(r"\b(?:his|her|my|our|their)\s+(?:\w+\s+){0,2}$", window, re.I))
-    name_poss = bool(re.search(r"(?:'s)\s*(?:\w+\s+){0,2}$", window, re.I)) and bool(mentions)
+    name_poss = bool(re.search(r"(?:'s)\s*(?:\w+\s+){0,2}$", window, re.I))
+    owner = actor
     possessive = pron_poss or name_poss
+    if possessive:
+        mentions = _mentions(owner_window, prose, cast, start_role)
+        if mentions:
+            owner = mentions[-1][1]
     return owner, possessive
 
 
@@ -867,8 +876,9 @@ def _find_props(text: str, prose: dict, cast: dict, actor: str, start_role: str 
             around = prop_text[max(0, m.start() - 42) : min(len(prop_text), m.end() + 28)]
             owner, possessive = _prop_owner(prop_text, m.start(), prose, cast, actor, start_role)
             after = prop_text[m.end() : m.end() + 48]
-            if re.match(r"\s*(?:\w+\s+){0,2}(?:from|in|inside|on|of)\s+(?:the\s+)?", after):
-                am = _mentions(after, prose, cast, actor)
+            am2 = re.match(r"\s*(?:\w+\s+){0,2}(?:from|in|inside|on|of)\s+(?:the\s+)?([^.,;!?]{0,26})", after)
+            if am2:
+                am = _mentions(am2.group(1), prose, cast, actor)
                 if am:
                     owner = am[0][1]
             cue_hit = bool(PROP_CUE_RE.search(around)) or bool(re.search(r"\bslipped\b.{0,25}\b(?:toward|to)\b", around))
@@ -1016,10 +1026,17 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
         light = s.get("light") if s.get("light") in VALID_LIGHTS else "day"
         if _time_word(txt, r"\bmorning\b"):
             light = "morning"
-        if re.search(r"\b(dusk|evening|twilight|sunset)\b", txt):
+        if _time_word(txt, r"\b(?:dusk|evening|twilight|sunset)\b"):
             light = "dusk"
         if _time_word(txt, r"\b(dawn|daybreak|first light)\b") or _time_word(txt, r"\bsunrise\b"):
             light = "sunrise"
+        if (
+            re.search(r"\b(?:that night|tonight|night|midnight)\b", txt)
+            and not _time_word(txt, r"\bmorning\b")
+            and not _time_word(txt, r"\b(?:dusk|evening|twilight|sunset)\b")
+            and not _time_word(txt, r"\b(dawn|daybreak|first light|sunrise)\b")
+        ):
+            light = "dusk"
         if re.search(r"\b(thunder|lightning|storm clouds|wind howled|howled|gust|shattered)\b", txt):
             light = "storm"
 
@@ -1319,7 +1336,7 @@ def validate_visual_match(segs: list[dict], prose: dict, cast: dict | None = Non
             errors.append(f"{tag}: narration says rain but weather={s['weather']}")
         if re.search(r"\b(fog|foggy|mist|misty)\b", low) and not (snow_hit or rain_hit) and s["weather"] != "fog" and not sunrise_clear:
             errors.append(f"{tag}: narration says fog/mist but weather={s['weather']}")
-        if re.search(r"\b(dusk|evening|twilight|sunset)\b", low) and s["light"] != "dusk":
+        if _time_word(low, r"\b(?:dusk|evening|twilight|sunset)\b") and s["light"] != "dusk":
             errors.append(f"{tag}: narration says dusk/evening but light={s['light']}")
         if _time_word(low, r"\bmorning\b") and s["light"] not in ("morning", "snowy", "sunrise"):
             errors.append(f"{tag}: narration says morning but light={s['light']}")
