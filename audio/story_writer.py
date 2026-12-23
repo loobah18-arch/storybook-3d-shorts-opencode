@@ -124,6 +124,9 @@ PROMPT_PATTERNS = [
     r"\bdear\s+friend,?\s+remember\b",
     r"\bfirst[- ]person\b",
     r"\bthird[- ]person\b",
+    r"\bin\s+this\s+(?:scene|beat|story)\b",
+    r"\bthe\s+narrator\b",
+    r"\b(?:beat|shot)\s+\d+\b",
 ]
 
 ARCHETYPES = [
@@ -433,7 +436,12 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     wc = sum(len(b.split()) for b in beats)
     if wc < 310 or wc > 520:
         return False, f"Word count {wc} outside 310-520"
-    joined = " ".join([title, prose["premise"]] + beats).lower()
+    premise = prose.get("premise", "").strip()
+    if len(premise.split()) < 6 or not re.search(r"\b(?:I|I'm|I've|we|we're|our|my|me)\b", premise, re.I):
+        return False, f"Premise must be a first-person sentence, got: {premise!r}"
+    if re.search(r"\b(?:premise|story|theme|moral)\b", premise, re.I):
+        return False, f"Premise reads like an outline: {premise!r}"
+    joined = " ".join([title, premise] + beats).lower()
     first_person_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|my|me|mine|we|we're|we've|we'd|we'll|our|ours|us)\b", re.I)
     active_narrator_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|we|we're|we've|we'd|we'll)\b", re.I)
     for i, b in enumerate(beats, 1):
@@ -1515,15 +1523,20 @@ def main():
                 "I hope someone keeps a warm cup waiting for you tonight — go sit beside them before sunrise.",
             ],
         }
-        ok, err = validate_prose(sample, load_history(history_path))
+        ok, err = validate_prose(sample, {})
         if not ok:
             raise SystemExit(f"Self-test failed: {err}")
         bad_meta = {**sample, "beats": list(sample["beats"])}
         bad_meta["beats"][0] = "I introduce myself to Mara at the cozy room while she pours tea."
-        assert not validate_prose(bad_meta, load_history(history_path))[0], "outline phrase must be rejected"
+        assert not validate_prose(bad_meta, {})[0], "outline phrase must be rejected"
         bad_pov = {**sample, "beats": list(sample["beats"])}
         bad_pov["beats"][0] = "The bell rings softly beside the mossy log in the forest trail."
-        assert not validate_prose(bad_pov, load_history(history_path))[0], "non-first-person beat must be rejected"
+        assert not validate_prose(bad_pov, {})[0], "non-first-person beat must be rejected"
+        bad_premise = {**sample, "premise": "A foggy day, a bell, and a secret note."}
+        assert not validate_prose(bad_premise, {})[0], "outline-style premise must be rejected"
+        bad_quote = {**sample, "beats": list(sample["beats"])}
+        bad_quote["beats"][0] = 'I heard Mara say, "We should go home.'
+        assert not validate_prose(bad_quote, {})[0], "unbalanced quote must be rejected"
         st = assemble_story(sample, {"shots": []}, "test", "teacup", "snow", random.Random(42))
         assert st["cast"]["partner"]["gender"] == "female"
         assert "moustache" not in st["cast"]["partner"]

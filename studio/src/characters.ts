@@ -820,85 +820,88 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   let squashY = 1;
   let hipDrop = 0;
   let motionPhase = 0;
+  let shiftX = 0;
   let legL = { kneeX: -28, kneeY: 60, footX: -32, footY: 122, ang: -0.05 };
   let legR = { kneeX: 28, kneeY: 60, footX: 32, footY: 122, ang: 0.05 };
   let armL = { elbX: -torsoW * 0.62, elbY: -torsoH * 0.35, handX: -torsoW * 0.56, handY: 14 };
   let armR = { elbX: torsoW * 0.62, elbY: -torsoH * 0.35, handX: torsoW * 0.58, handY: 14 };
 
   if (action === "walk") {
-    // Front-view stride: each boot lifts and lands on its own side instead of scissoring across.
-    const ph = t * 6.8;
+    // Front-view stride: weight rocks over the planted boot while the other steps out and lands.
+    const ph = t * 6.4;
     motionPhase = ph;
     const sw = Math.sin(ph);
     const liftL = Math.max(0, sw);
     const liftR = Math.max(0, -sw);
-    bobY = -Math.max(liftL, liftR) * 6;
-    tilt = 0.025;
+    shiftX = sw * 8;
+    bobY = -Math.max(liftL, liftR) * 7;
+    tilt = sw * 0.035;
     legL = {
-      kneeX: -28 + liftL * 5,
-      kneeY: 60 - liftL * 14,
-      footX: -30 - liftL * 2,
-      footY: 122 - bobY - liftL * 30,
-      ang: -0.05 + liftL * 0.24,
+      kneeX: -28 - liftL * 14,
+      kneeY: 60 - liftL * 16,
+      footX: -30 - liftL * 22,
+      footY: 122 - bobY - liftL * 34,
+      ang: -0.05 - liftL * 0.3,
     };
     legR = {
-      kneeX: 28 - liftR * 5,
-      kneeY: 60 - liftR * 14,
-      footX: 30 + liftR * 2,
-      footY: 122 - bobY - liftR * 30,
-      ang: 0.05 - liftR * 0.24,
+      kneeX: 28 + liftR * 14,
+      kneeY: 60 - liftR * 16,
+      footX: 30 + liftR * 22,
+      footY: 122 - bobY - liftR * 34,
+      ang: 0.05 + liftR * 0.3,
     };
     armL = {
-      elbX: -torsoW * 0.64 + sw * 4,
-      elbY: -torsoH * 0.34 + sw * 9,
-      handX: -torsoW * 0.58 + sw * 2,
-      handY: 14 + sw * 26,
+      elbX: -torsoW * 0.66 + sw * 10,
+      elbY: -torsoH * 0.34 + sw * 8,
+      handX: -torsoW * 0.7 - sw * 4,
+      handY: 14 + sw * 36,
     };
     armR = {
-      elbX: torsoW * 0.64 - sw * 4,
-      elbY: -torsoH * 0.34 - sw * 9,
-      handX: torsoW * 0.58 - sw * 2,
-      handY: 14 - sw * 26,
+      elbX: torsoW * 0.66 - sw * 10,
+      elbY: -torsoH * 0.34 - sw * 8,
+      handX: torsoW * 0.7 + sw * 4,
+      handY: 14 - sw * 36,
     };
   } else if (action === "run") {
-    // Front-view run: high alternating knees, body bounce and compact arm pumps near the chest.
+    // Front-view run: driving knees kick outward, torso bounces with a forward lean and arms pump to the chest.
     const ph = t * 10.5;
     motionPhase = ph;
     const sw = Math.sin(ph);
     const liftL = Math.max(0, sw);
     const liftR = Math.max(0, -sw);
     const lift = Math.max(liftL, liftR);
-    bobY = -lift * 14 - 2;
-    tilt = 0.07;
+    shiftX = sw * 10;
+    bobY = -lift * 16 - 2;
+    tilt = 0.1 + sw * 0.04;
     squashX = 1.03 - lift * 0.04;
     squashY = 0.97 + lift * 0.05;
     legL = {
-      kneeX: -26 + liftL * 4,
-      kneeY: 58 - liftL * 28,
-      footX: -28 - liftL * 4,
-      footY: 122 - bobY - liftL * 52,
-      ang: -0.05 + liftL * 0.44,
+      kneeX: -26 - liftL * 18,
+      kneeY: 58 - liftL * 32,
+      footX: -28 - liftL * 26,
+      footY: 122 - bobY - liftL * 56,
+      ang: -0.05 - liftL * 0.5,
     };
     legR = {
-      kneeX: 26 - liftR * 4,
-      kneeY: 58 - liftR * 28,
-      footX: 28 + liftR * 4,
-      footY: 122 - bobY - liftR * 52,
-      ang: 0.05 - liftR * 0.44,
+      kneeX: 26 + liftR * 18,
+      kneeY: 58 - liftR * 32,
+      footX: 28 + liftR * 26,
+      footY: 122 - bobY - liftR * 56,
+      ang: 0.05 + liftR * 0.5,
     };
     const armLf = liftR;
     const armRf = liftL;
     armL = {
-      elbX: -torsoW * 0.62,
-      elbY: -torsoH * 0.34 - armLf * 8,
-      handX: -torsoW * 0.6 + armLf * torsoW * 0.24,
-      handY: 4 - armLf * torsoH * 0.5,
+      elbX: -torsoW * 0.66,
+      elbY: -torsoH * 0.34 - armLf * 10,
+      handX: -torsoW * 0.54 + armLf * torsoW * 0.28,
+      handY: 4 - armLf * torsoH * 0.52,
     };
     armR = {
-      elbX: torsoW * 0.62,
-      elbY: -torsoH * 0.34 - armRf * 8,
-      handX: torsoW * 0.6 - armRf * torsoW * 0.24,
-      handY: 4 - armRf * torsoH * 0.5,
+      elbX: torsoW * 0.66,
+      elbY: -torsoH * 0.34 - armRf * 10,
+      handX: torsoW * 0.54 - armRf * torsoW * 0.28,
+      handY: 4 - armRf * torsoH * 0.52,
     };
   } else if (action === "wave") {
     const w = Math.sin(t * 7.2);
@@ -947,7 +950,7 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
 
   // Origin: bottom center of boots sits neatly at y = 594
   const groundY = 590;
-  ctx.translate(CW / 2, groundY);
+  ctx.translate(CW / 2 + shiftX, groundY);
   ctx.scale(facing * sc * squashX, sc * squashY);
   ctx.translate(0, -124 + bobY + hipDrop);
   ctx.rotate(tilt);

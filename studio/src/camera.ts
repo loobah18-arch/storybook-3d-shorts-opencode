@@ -187,8 +187,8 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     case "forest_walk": {
       const fz = lerp(7.2, -1.6, u);
       const fx = Math.sin(fz * 0.14) * 1.9;
-      const step = Math.sin(t * 6.8);
-      camPos = [fx + 1.4 + step * 0.04, 1.9 + brY + Math.abs(Math.cos(t * 6.8)) * 0.04, fz + 5.8];
+      const step = Math.sin(t * 6.4);
+      camPos = [fx + 1.4 + step * 0.04, 1.9 + brY + Math.abs(Math.cos(t * 6.4)) * 0.04, fz + 5.8];
       lookAt = [fx, 1.35, fz];
       hero = { visible: true, x: fx - 0.6, y: 0, z: fz, facing: 1, actionOverride: "walk" };
       partner = { visible: true, x: fx + 0.7, y: 0, z: fz - 0.4, facing: -1, actionOverride: "walk" };
@@ -259,8 +259,8 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       break;
     case "harbor_walk": {
       const hz = lerp(7.5, -1.5, u);
-      const step = Math.sin(t * 6.8);
-      camPos = [1.5 + step * 0.04, 1.85 + brY + Math.abs(Math.cos(t * 6.8)) * 0.04, hz + 5.6];
+      const step = Math.sin(t * 6.4);
+      camPos = [1.5 + step * 0.04, 1.85 + brY + Math.abs(Math.cos(t * 6.4)) * 0.04, hz + 5.6];
       lookAt = [-0.2, 1.35, hz];
       hero = { visible: true, x: -0.8, y: 0, z: hz, facing: 1, actionOverride: "walk" };
       partner = { visible: true, x: 0.7, y: 0, z: hz - 0.5, facing: -1, actionOverride: "walk" };
