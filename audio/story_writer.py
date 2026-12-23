@@ -1579,13 +1579,13 @@ def main():
     avail_archs = [a for a in ARCHETYPES if a[0] not in set(history.get("used_archetypes", []))] or list(ARCHETYPES)
     chosen, source, last_err = None, "", ""
 
-    for attempt in range(6):
+    for attempt in range(8):
         model = models[attempt % len(models)]
         arch_key, arch_desc = rng.choice(avail_archs)
         shape_desc = rng.choice(STORY_SHAPES)
         prop_key, pref_weather, prop_desc = rng.choice(PROP_FOCUSES)
         try:
-            print(f"[Groq Step 1] {attempt + 1}/6 model={model} arch={arch_key} prop={prop_key}")
+            print(f"[Groq Step 1] {attempt + 1}/8 model={model} arch={arch_key} prop={prop_key}")
             sp1, up1 = prose_prompts(history, arch_desc, shape_desc, prop_key, pref_weather, prop_desc, args.seed_hint.strip())
             if last_err:
                 up1 += f"\n\nFix from previous rejected draft: {last_err}"
@@ -1629,7 +1629,7 @@ def main():
             last_err = str(exc)
 
     if not chosen:
-        raise SystemExit(f"All 6 Groq attempts failed (last: {last_err}). Skipping cleanly — ZERO fallback stories used.")
+        raise SystemExit(f"All 8 Groq attempts failed (last: {last_err}). Skipping cleanly — ZERO fallback stories used.")
 
     chosen["source"] = source
     out_p = Path(args.out)
