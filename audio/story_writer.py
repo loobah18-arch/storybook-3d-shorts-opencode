@@ -1347,7 +1347,7 @@ def validate_visual_match(segs: list[dict], prose: dict, cast: dict | None = Non
         cur_world = s["world"]
 
         prop_text = re.sub(r"\bbell[\s-]*keepers?\b", "bellkeeper", low)
-    prop_text = re.sub(r"\btea[\s-]*table\b", "table", prop_text)
+        prop_text = re.sub(r"\btea[\s-]*table\b", "table", prop_text)
         for role in ("hero", "partner", "third"):
             p = s.get(f"{role}_prop")
             if not p:
