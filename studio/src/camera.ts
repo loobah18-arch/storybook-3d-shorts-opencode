@@ -18,6 +18,7 @@ export interface ShotPlan {
   partner: StageActor;
   third: StageActor;
   shake: number;
+  roll: number;
   speedLines: boolean;
   climaxGlow: boolean;
 }
@@ -72,6 +73,7 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
   let lookAt: [number, number, number] = [0, 1.35, 0];
   let fov = 44;
   let shake = 0;
+  let roll = 0;
   let speedLines = false;
   let climaxGlow = seg.mood === "climax" || seg.light === "sunrise";
 
@@ -127,14 +129,15 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       fov = 46;
       break;
     case "bridge_run": {
-      const rz = lerp(7.8, -2.8, u);
+      const rz = lerp(8.2, -3.2, u);
       const step = Math.sin(t * 10.5);
-      camPos = [lerp(0.8, -0.4, e) + step * 0.04, 1.55 + Math.abs(step) * 0.09, rz + 4.9];
-      lookAt = [0, 1.25, rz];
+      camPos = [lerp(1.1, -0.5, e) + step * 0.05, 1.42 + Math.abs(step) * 0.12, rz + 4.4];
+      lookAt = [0, 1.3, rz];
       hero = { visible: true, x: 0, y: 0, z: rz, facing: 1, actionOverride: "run" };
       partner = { visible: true, x: 0.85, y: 0, z: rz - 0.9, facing: -1, actionOverride: "run" };
       third = { ...hide };
       shake += 0.09;
+      roll = -0.055 + step * 0.012;
       speedLines = true;
       break;
     }
@@ -144,6 +147,7 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       hero = { visible: true, x: -0.78, y: 0, z: 1.1, facing: 1 };
       partner = { visible: true, x: 0.78, y: 0, z: 1.1, facing: -1 };
       climaxGlow = true;
+      roll = Math.sin(t * 0.8) * 0.03;
       break;
     case "tower_balcony":
       camPos = [lerp(-1.6, 1.2, e), 8.2 + brY, lerp(-8.8, -9.8, e)];
@@ -192,6 +196,7 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       lookAt = [fx, 1.35, fz];
       hero = { visible: true, x: fx - 0.6, y: 0, z: fz, facing: 1, actionOverride: "walk" };
       partner = { visible: true, x: fx + 0.7, y: 0, z: fz - 0.4, facing: -1, actionOverride: "walk" };
+      roll = Math.sin(t * 3.2) * 0.018;
       break;
     }
     case "forest_pond":
@@ -264,6 +269,7 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       lookAt = [-0.2, 1.35, hz];
       hero = { visible: true, x: -0.8, y: 0, z: hz, facing: 1, actionOverride: "walk" };
       partner = { visible: true, x: 0.7, y: 0, z: hz - 0.5, facing: -1, actionOverride: "walk" };
+      roll = Math.sin(t * 3.0 + 1) * 0.018;
       break;
     }
     case "pier_boat":
@@ -320,6 +326,7 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     partner,
     third,
     shake,
+    roll,
     speedLines,
     climaxGlow,
   };

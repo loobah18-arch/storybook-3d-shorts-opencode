@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SegmentTiming, TimingsData, WorldId } from "./types";
+import { LightId, SegmentTiming, TimingsData, WorldId } from "./types";
 import { createTextureLibrary, TextureLibrary } from "./textures";
 import { createEnvironment, EnvRig } from "./environment";
 import { createWorld, WorldHandle } from "./worlds";
@@ -10,6 +10,17 @@ import { CaptionRenderer } from "./captions";
 
 const W = 1080;
 const H = 1920;
+
+// Cinematic 2D grade layered over the WebGL render: warm/cool split, glow bloom and deep vignette.
+const GRADES: Record<LightId, { contrast: number; sat: number; bright: number; bloom: number; sunX: number; sunY: number; warm: string; cool: string; vig: number }> = {
+  morning: { contrast: 1.09, sat: 1.2, bright: 1.02, bloom: 0.38, sunX: 0.3, sunY: 0.22, warm: "rgba(255,201,140,0.26)", cool: "rgba(18,46,92,0.2)", vig: 0.4 },
+  day: { contrast: 1.09, sat: 1.18, bright: 1.0, bloom: 0.26, sunX: 0.32, sunY: 0.16, warm: "rgba(255,232,182,0.16)", cool: "rgba(18,52,104,0.18)", vig: 0.34 },
+  golden: { contrast: 1.11, sat: 1.22, bright: 1.0, bloom: 0.42, sunX: 0.78, sunY: 0.44, warm: "rgba(255,160,78,0.28)", cool: "rgba(38,28,82,0.24)", vig: 0.42 },
+  dusk: { contrast: 1.12, sat: 1.18, bright: 1.0, bloom: 0.5, sunX: 0.2, sunY: 0.52, warm: "rgba(255,142,104,0.26)", cool: "rgba(20,26,78,0.3)", vig: 0.44 },
+  storm: { contrast: 1.1, sat: 1.08, bright: 1.09, bloom: 0.44, sunX: 0.5, sunY: 0.18, warm: "rgba(140,180,255,0.2)", cool: "rgba(8,16,42,0.34)", vig: 0.44 },
+  snowy: { contrast: 1.07, sat: 1.1, bright: 1.03, bloom: 0.46, sunX: 0.5, sunY: 0.22, warm: "rgba(220,234,255,0.2)", cool: "rgba(30,50,88,0.22)", vig: 0.36 },
+  sunrise: { contrast: 1.09, sat: 1.22, bright: 1.02, bloom: 0.48, sunX: 0.5, sunY: 0.56, warm: "rgba(255,180,96,0.28)", cool: "rgba(46,34,86,0.2)", vig: 0.4 },
+};
 
 export class StudioEngine {
   readonly outCanvas: HTMLCanvasElement;
@@ -23,6 +34,8 @@ export class StudioEngine {
   readonly worlds: Map<WorldId, WorldHandle> = new Map();
   readonly fx: FxSystem;
   readonly captions: CaptionRenderer;
+  private readonly bloomCanvas: HTMLCanvasElement;
+  private readonly bloomCtx: CanvasRenderingContext2D;
   private heroRig!: CharacterRig;
   private partnerRig!: CharacterRig;
   private thirdRig!: CharacterRig;
@@ -70,6 +83,11 @@ export class StudioEngine {
     this.fx = new FxSystem();
     this.scene.add(this.fx.group);
     this.captions = new CaptionRenderer();
+
+    this.bloomCanvas = document.createElement("canvas");
+    this.bloomCanvas.width = 270;
+    this.bloomCanvas.height = 480;
+    this.bloomCtx = this.bloomCanvas.getContext("2d")!;
   }
 
   init(timings: TimingsData) {
@@ -144,6 +162,7 @@ export class StudioEngine {
     this.camera.updateProjectionMatrix();
     this.camera.position.set(plan.camPos[0] + sx, plan.camPos[1] + sy, plan.camPos[2]);
     this.camera.lookAt(plan.lookAt[0], plan.lookAt[1], plan.lookAt[2]);
+    if (plan.roll) this.camera.rotateZ(plan.roll);
 
     // Fit directional shadow camera tightly around shot focus for crisp shadows!
     this.env.sunLight.target.position.set(plan.lookAt[0], 0, plan.lookAt[2]);
@@ -208,7 +227,7 @@ export class StudioEngine {
 
     // FX particles centered on active scene focus
     const focus = new THREE.Vector3(plan.lookAt[0], 0, plan.lookAt[2]);
-    const isMoving = heroAction === "walk" || heroAction === "run";
+    const moving = heroAction === "run" || partnerAction === "run" ? "run" : heroAction === "walk" || partnerAction === "walk" ? "walk" : undefined;
     this.fx.update(
       t,
       focus,
@@ -216,15 +235,48 @@ export class StudioEngine {
       seg.light,
       world.indoor,
       plan.climaxGlow,
-      isMoving ? this.heroRig.group.position : undefined,
-      isMoving ? new THREE.Vector3(0, 0, -1) : undefined
+      moving ? this.heroRig.group.position : undefined,
+      moving ? new THREE.Vector3(0, 0, -1) : undefined
     );
 
     this.renderer.render(this.scene, this.camera);
 
-    // Composite onto output 1080x1920 2D canvas
+    // Composite onto output 1080x1920 2D canvas with cinematic grade + glow bloom
     const ctx = this.outCtx;
+    const grade = GRADES[seg.light] || GRADES.day;
+    ctx.save();
+    ctx.filter = `contrast(${grade.contrast}) saturate(${grade.sat}) brightness(${grade.bright})`;
     ctx.drawImage(this.glCanvas, 0, 0, W, H);
+    ctx.restore();
+
+    // Cheap highlight bloom: threshold dark tones down, blur a small copy, screen it back over
+    const bctx = this.bloomCtx;
+    bctx.save();
+    bctx.clearRect(0, 0, this.bloomCanvas.width, this.bloomCanvas.height);
+    bctx.filter = "contrast(2.2) brightness(1.28) saturate(1.4) blur(5px)";
+    bctx.drawImage(this.glCanvas, 0, 0, this.bloomCanvas.width, this.bloomCanvas.height);
+    bctx.restore();
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    ctx.globalAlpha = grade.bloom;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.bloomCanvas, 0, 0, W, H);
+    ctx.restore();
+
+    // Warm sun wash + cool shadow wash for rich teal/orange storybook color
+    ctx.save();
+    ctx.globalCompositeOperation = "soft-light";
+    const sunGrad = ctx.createRadialGradient(W * grade.sunX, H * grade.sunY, 40, W * grade.sunX, H * grade.sunY, H * 0.8);
+    sunGrad.addColorStop(0, grade.warm);
+    sunGrad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, W, H);
+    const coolGrad = ctx.createLinearGradient(0, H * 0.45, 0, H);
+    coolGrad.addColorStop(0, "rgba(0,0,0,0)");
+    coolGrad.addColorStop(1, grade.cool);
+    ctx.fillStyle = coolGrad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
 
     // Dynamic anime/storybook speed lines on running/urgent storm beats
     if (plan.speedLines) {
@@ -242,10 +294,11 @@ export class StudioEngine {
       ctx.restore();
     }
 
-    // Subtle warm cinematic vignette framing the vertical image
-    const vg = ctx.createRadialGradient(W / 2, H * 0.46, W * 0.34, W / 2, H * 0.5, H * 0.62);
+    // Deep cinematic vignette framing the vertical image
+    const vg = ctx.createRadialGradient(W / 2, H * 0.46, W * 0.3, W / 2, H * 0.5, H * 0.64);
     vg.addColorStop(0, "rgba(0,0,0,0)");
-    vg.addColorStop(1, "rgba(10,12,22,0.34)");
+    vg.addColorStop(0.72, `rgba(8,10,20,${(grade.vig * 0.45).toFixed(3)})`);
+    vg.addColorStop(1, `rgba(6,8,18,${grade.vig.toFixed(3)})`);
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, W, H);
 

@@ -366,7 +366,8 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "Props: lantern, umbrella, letter, flower, teacup, bell, key, book, paper boat, gift box, broom, basket, bread, snowball.\n"
         "FORBIDDEN: hospital, doctor, classroom, car, truck, bus, train, plane, phone, laptop, office, mall, timer.\n"
         "FILMABLE BEATS (critical): each numbered beat must be ONE concrete moment in ONE of our 4 worlds, naming the place or continuing in the current place, with a clear character doing a visible action and using only listed props. Do NOT mention a place or weather only as a simile (bad: 'like a lighthouse', 'like sunrise over the harbor'); do NOT use abstract ideas or places we cannot film in one scene.\n"
-        "STYLE: Short natural American English. Contractions welcome. Real heart, small jokes, specific little details. Zero poetic purple prose."
+        "STYLE: Short natural American English. Contractions welcome. Real heart, small jokes, specific little details. Zero poetic purple prose. "
+        "Tell it through visible, filmable details — a note tucked in a coat, a mark on a wooden sign, a hand held out, a joke played with a prop — rather than explaining feelings."
     )
     hint = f"\nExtra hint: {seed_hint}\n" if seed_hint else ""
     user = f"""Write a completely fresh 22-beat first-person story told out loud by 'me', visiting at least 2 or 3 of our 4 worlds naturally:
