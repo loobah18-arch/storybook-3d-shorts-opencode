@@ -20,6 +20,28 @@ import {
   makeSignPost,
 } from "./props_fx";
 
+
+function makeRidgeSilhouette(z: number, color: number, seed: number, height: number, offsetX = 0): THREE.Mesh {
+  const rng = mulberry32(seed);
+  const shape = new THREE.Shape();
+  shape.moveTo(-110, -4);
+  let h = height * 0.42;
+  for (let x = -110; x <= 110; x += 4.2) {
+    const peakWave = Math.abs(Math.sin(x * 0.052 + seed * 0.7)) * 0.62;
+    const jag = Math.abs(Math.sin(x * 0.19 + seed)) * 0.26 + (rng() - 0.5) * 0.18;
+    const target = height * (0.34 + peakWave * 0.62 + jag * 0.32);
+    h = h * 0.55 + target * 0.45;
+    shape.lineTo(x + offsetX, Math.max(height * 0.2, h));
+  }
+  shape.lineTo(110 + offsetX, -4);
+  shape.closePath();
+  const geo = new THREE.ShapeGeometry(shape);
+  const mat = new THREE.MeshBasicMaterial({ color, fog: true });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.z = z;
+  return mesh;
+}
+
 export interface WorldHandle {
   id: WorldId;
   root: THREE.Group;
@@ -348,20 +370,23 @@ function buildBridgeTown(tex: TextureLibrary): WorldHandle {
   // Park swing set on south-west lawn (x=-9.5, z=18.2 facing bridge/camera)
   const swingGroup = new THREE.Group();
   swingGroup.position.set(-5.2, 0, 17.5);
+  const swingFrame = new THREE.Group();
+  swingFrame.userData.isOccluder = true;
   const frameMat = new THREE.MeshStandardMaterial({ map: tex.woodDeck.map, color: 0x6f4a2e, roughness: 0.85 });
   const bar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.16, 0.16), frameMat);
-  bar.position.y = 2.9;
+  bar.position.y = 3.42;
   bar.castShadow = true;
-  swingGroup.add(bar);
+  swingFrame.add(bar);
   for (const sx of [-1.6, 1.6]) {
     for (const sz of [-0.9, 0.9]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.15, 6), frameMat);
-      leg.position.set(sx, 1.48, sz * 0.55);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.55, 6), frameMat);
+      leg.position.set(sx, 1.68, sz * 0.55);
       leg.rotation.x = sz > 0 ? -0.32 : 0.32;
       leg.castShadow = true;
-      swingGroup.add(leg);
+      swingFrame.add(leg);
     }
   }
+  swingGroup.add(swingFrame);
   const swingSeat = new THREE.Group();
   swingSeat.position.set(0, 2.85, 0);
   const ropeMat = new THREE.MeshBasicMaterial({ color: 0x3b2c1d });
@@ -929,7 +954,8 @@ function buildHarborStreet(tex: TextureLibrary): WorldHandle {
   br.position.set(-2.2, 0, 4.6);
   root.add(br);
   const sg = makeSignPost(tex, "NORTH PIER");
-  sg.position.set(2.4, 0, -1.5);
+  sg.position.set(2.5, 0, -8.2);
+  sg.rotation.y = 0.25;
   root.add(sg);
 
   for (const lz of [-8, 1.5, 11]) {
@@ -990,11 +1016,23 @@ function buildHarborStreet(tex: TextureLibrary): WorldHandle {
     pt.position.set(13 + (i % 3) * 3.8, 0.2, -20 - i * 1.4);
     root.add(pt);
   }
-  const mtnMat = new THREE.MeshLambertMaterial({ color: 0x8ea0b5 });
-  for (let i = 0; i < 5; i++) {
-    const mtn = new THREE.Mesh(new THREE.ConeGeometry(16 + i * 2, 22 + (i % 2) * 9, 6), mtnMat);
-    mtn.position.set(-14 + i * 19, 6, -54 - (i % 2) * 10);
-    root.add(mtn);
+  // Layered painted ridge silhouettes + low mist cards across the bay (no grey pyramids)
+  root.add(makeRidgeSilhouette(-84, 0x9fb0c3, 11, 17, -12));
+  root.add(makeRidgeSilhouette(-70, 0x879cb4, 23, 22, 8));
+  root.add(makeRidgeSilhouette(-58, 0x70879f, 37, 26, -4));
+  for (let i = 0; i < 7; i++) {
+    const mistMat = new THREE.SpriteMaterial({
+      map: tex.cloudTex,
+      color: 0xe9f1f8,
+      transparent: true,
+      opacity: 0.34 + (i % 3) * 0.08,
+      depthWrite: false,
+      fog: false,
+    });
+    const mist = new THREE.Sprite(mistMat);
+    mist.position.set(-44 + i * 15, 5.5 + (i % 2) * 1.8, -48 - (i % 3) * 4);
+    mist.scale.set(34, 9.5, 1);
+    root.add(mist);
   }
 
   // Optional snowdrift patches (shown in snowy/snow mode)

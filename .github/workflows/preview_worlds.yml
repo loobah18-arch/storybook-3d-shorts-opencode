@@ -8,18 +8,18 @@ permissions:
 
 jobs:
   preview:
-    name: Render 16-shot 4-world proof (1080x1920)
+    name: Render 16-shot 4-world proof with captions (1080x1920)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
-      - uses: actions/setup-python@v5
+          node-version: "24"
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install ffmpeg & Chromium libs
@@ -35,15 +35,18 @@ jobs:
           pnpm typecheck
           pnpm build
           cp index.html dist/index.html
-      - name: Verify story writer self-test
-        run: python3 audio/story_writer.py --self-test
+      - name: Verify story writer + sanitizer self-test
+        run: |
+          python3 audio/story_writer.py --self-test
+          python3 audio/sanitizer.py
+          python3 -m py_compile audio/*.py qa/*.py
       - name: Install Puppeteer & render 16-shot 4-world contact sheet
         working-directory: engines/puppeteer
         run: |
           pnpm install --no-frozen-lockfile
           node render.mjs --dist ../../studio/dist --preview-dir ../../preview_out
           ls -lh ../../preview_out/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: puppeteer-worlds-preview
           path: preview_out/

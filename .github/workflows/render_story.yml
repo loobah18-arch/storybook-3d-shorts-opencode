@@ -23,11 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Generate unique story JSON
+      - name: Generate unique story JSON (7-beat schema, POV lock)
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SEED_HINT: ${{ inputs.seed_hint }}
@@ -38,7 +38,9 @@ jobs:
             --out story_pack/story.json \
             --source-out story_pack/source.txt \
             --seed-hint "$SEED_HINT"
-      - uses: actions/upload-artifact@v4
+      - name: Validate story script (hard gate)
+        run: python3 qa/script_qa.py story_pack/story.json --out story_pack/script_qa.json
+      - uses: actions/upload-artifact@v7
         with:
           name: story-pack
           path: story_pack/
@@ -46,16 +48,16 @@ jobs:
           if-no-files-found: error
 
   audio:
-    name: Build 48kHz voice + emotional SFX soundtrack (30 fps)
+    name: Build 48kHz multi-voice + emotional SFX soundtrack (30 fps)
     needs: story
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: story-pack
           path: story_pack/
@@ -65,14 +67,17 @@ jobs:
           pip install -q 'edge-tts>=7.0' soundfile numpy scipy
           pip install -q 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
           pip install -q 'kokoro>=0.9.4,<1.0' 'transformers>=4.48,<5.0'
-      - name: Build soundtrack & word timings
+      - name: Self-test sanitizer & build soundtrack with word timings
         run: |
+          python3 audio/sanitizer.py
           mkdir -p work
           python3 audio/build_audio.py --story story_pack/story.json --out-dir work --fps 30
           ffmpeg -y -v error -i work/audio.wav -b:a 128k work/audio.mp3
           cp story_pack/story.json story_pack/source.txt work/
           cat work/cues.md
-      - uses: actions/upload-artifact@v4
+      - name: Validate captions & word timings (hard gate pre-render)
+        run: python3 qa/caption_qa.py work/story.json work/timings.json --out work/caption_qa.json
+      - uses: actions/upload-artifact@v7
         with:
           name: audio-pack
           path: work/
@@ -89,14 +94,14 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
-      - uses: actions/download-artifact@v4
+          node-version: "24"
+      - uses: actions/download-artifact@v8
         with:
           name: audio-pack
           path: work/
@@ -117,10 +122,22 @@ jobs:
         working-directory: engines/puppeteer
         run: |
           pnpm install --no-frozen-lockfile
+          QA_FLAG=""
+          if [ "${{ matrix.shard }}" = "0" ]; then QA_FLAG="--qa-out ../../work/framing_qa.json"; fi
           node render.mjs --dist ../../studio/dist --timings ../../work/timings.json \
-            --shard "${{ matrix.shard }}" --shards 20 \
+            --shard "${{ matrix.shard }}" --shards 20 $QA_FLAG \
             --out "../../shards/part_$(printf '%02d' '${{ matrix.shard }}').mp4"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.shard == 0
+        with:
+          name: framing-qa
+          path: work/framing_qa.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Validate framing & occlusion report (shard 0 hard gate)
+        if: matrix.shard == 0
+        run: python3 qa/framing_and_occlusion_qa.py work/framing_qa.json --out work/framing_and_occlusion_qa.json
+      - uses: actions/upload-artifact@v7
         with:
           name: puppeteer-shard-${{ matrix.shard }}
           path: shards/part_*.mp4
@@ -128,35 +145,39 @@ jobs:
           if-no-files-found: ignore
 
   stitch:
-    name: Stitch 30 fps MP4, run QA & log used story
+    name: Stitch 30 fps MP4, run hard QA gates & log used story
     needs: [audio, render_shard]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install ffmpeg, numpy & pillow
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
           pip install -q numpy pillow
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: audio-pack
           path: work/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: framing-qa
+          path: work/
+      - uses: actions/download-artifact@v8
         with:
           pattern: puppeteer-shard-*
           merge-multiple: true
           path: shards/
-      - name: Concat, mux 48kHz audio, run QA & build contact sheet
+      - name: Concat, mux 48kHz audio, run hard QA gates & build preview pack
         run: |
-          mkdir -p out_mp4 out_preview qa_out
+          mkdir -p out_mp4 out_preview qa_out out_preview/stills out_preview/qa_reports
           DUR=$(python3 -c "import json; print(json.load(open('work/timings.json'))['duration'])")
           TITLE=$(python3 -c "import json; print(json.load(open('work/timings.json'))['title'])")
           ls -1 shards/part_*.mp4 | sort | awk '{print "file \x27"$0"\x27"}' > concat.txt
@@ -167,17 +188,44 @@ jobs:
             out_mp4/lantern_story.mp4
           python3 qa/measure_video.py out_mp4/lantern_story.mp4 --label "${TITLE} (${DUR}s)" --out out_preview/stats.json
           python3 qa/short_qa.py out_mp4/lantern_story.mp4 qa_out work/shots_qa.json
+          python3 qa/script_qa.py work/story.json --out qa_out/script_qa.json
+          python3 qa/framing_and_occlusion_qa.py work/framing_qa.json --out qa_out/framing_and_occlusion_qa.json
+          python3 qa/continuity_qa.py work/story.json work/timings.json --video out_mp4/lantern_story.mp4 --out qa_out/continuity_qa.json
+          python3 qa/caption_qa.py work/story.json work/timings.json --out qa_out/caption_qa.json
+          python3 qa/audio_qa.py out_mp4/lantern_story.mp4 --out qa_out/audio_qa.json
           cp qa_out/report.md out_preview/qa_report.md
+          cp qa_out/*.json out_preview/qa_reports/
+          python3 - <<'PY' > out_preview/qa_gates_summary.md
+          import glob, json
+          rows = ["# Hard QA Gates", "", "| Gate | Result | Details |", "|---|---|---|"]
+          for p in sorted(glob.glob("qa_out/*_qa.json")):
+              d = json.load(open(p))
+              rows.append(f"| {d.get('gate', p)} | {'PASS' if d.get('ok') else 'FAIL'} | {len(d.get('errors', []))} errors |")
+          print("\\n".join(rows))
+          PY
           cp work/cues.md work/timings.json work/story.json work/audio.mp3 out_preview/
           SHEET_FPS=$(python3 -c "d=float('${DUR}'); print(round(16.0/max(d,1.0), 4))")
           ffmpeg -y -v error -i out_mp4/lantern_story.mp4 -vf "fps=${SHEET_FPS},scale=270:480,tile=4x4:padding=4:margin=4" -frames:v 1 out_preview/contact_sheet.jpg
-      - uses: actions/upload-artifact@v4
+          python3 - <<'PY' > /tmp/stills.txt
+          import json
+          t = json.load(open("work/timings.json"))
+          segs = t["segments"]
+          step = max(1, len(segs) // 12)
+          for k, s in enumerate(segs[::step][:12]):
+              print(f"{k+1:02d} {(s['start'] + s['end']) / 2:.2f}")
+          PY
+          while read -r N T; do
+            ffmpeg -y -v error -ss "$T" -i out_mp4/lantern_story.mp4 -frames:v 1 -q:v 2 "out_preview/stills/shot_${N}.jpg"
+          done < /tmp/stills.txt
+          ffmpeg -y -v error -pattern_type glob -i 'out_preview/stills/shot_*.jpg' \
+            -vf "scale=270:480,tile=4x3:padding=4:margin=4" -frames:v 1 out_preview/story_stills_sheet.jpg
+      - uses: actions/upload-artifact@v7
         with:
           name: story-preview-pack
           path: out_preview/
           retention-days: 14
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: story-video-mp4
           path: out_mp4/

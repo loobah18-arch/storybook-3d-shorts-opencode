@@ -65,15 +65,29 @@ export type ActionId =
   | "idle"
   | "walk"
   | "run"
+  | "run_urgent"
   | "wave"
   | "sit"
-  | "kneel"
+  | "sit_chair_or_bench"
+  | "sit_swing"
+  | "sit_wall_slump"
+  | "lie_side_by_side"
+  | "hug_embrace"
+  | "hand_hold"
+  | "lean_comfort_or_kiss"
+  | "push_door_open"
+  | "walk_stairs"
   | "handover"
+  | "handover_prop"
   | "hold_up"
   | "shiver"
   | "cry_sit"
+  | "cry_kneel_or_hunch"
   | "cheer"
-  | "look_back";
+  | "look_back"
+  | "kneel"
+  | "polish_prop"
+  | "open_prop";
 
 export type ExprId =
   | "neutral"
@@ -89,6 +103,7 @@ export type ExprId =
   | "smile_closed"
   | "sad"
   | "cry"
+  | "crying_stream"
   | "soft_smile"
   | "shy"
   | "determined";
@@ -107,7 +122,10 @@ export type PropId =
   | "broom"
   | "basket"
   | "bread"
-  | "snowball";
+  | "snowball"
+  | "pinecone"
+  | "blanket"
+  | "spare_lamp";
 
 export type MoodId = "warm" | "gentle" | "sad" | "joy" | "tense" | "climax" | "hope";
 
@@ -121,6 +139,7 @@ export type SfxId =
   | "birds"
   | "thunder"
   | "door_creak"
+  | "door_knock"
   | "teacup_clink"
   | "hearth_crackle"
   | "waves"
@@ -129,7 +148,39 @@ export type SfxId =
   | "footsteps_snow"
   | "footsteps_stone"
   | "whoosh"
-  | "sparkle";
+  | "sparkle"
+  | "wind_gust"
+  | "thud"
+  | "chime"
+  | "rain";
+
+export type ShotPresetId =
+  | "establishing_wide"
+  | "tracking_motion"
+  | "macro_prop_insert"
+  | "emotional_closeup"
+  | "two_shot_height_contrast"
+  | "over_shoulder"
+  | "door_threshold_reveal"
+  | "low_angle_sky"
+  | "high_angle_sunrise_pullback";
+
+export type SpeakerId = "narrator" | "hero" | "partner" | "third";
+
+export interface SubShotTiming {
+  index: number;
+  preset: ShotPresetId;
+  u0: number;
+  u1: number;
+  start: number;
+  end: number;
+}
+
+export interface DiegeticState {
+  kind: "lantern_lit" | "box_open" | "note_found" | "counter";
+  value: number;
+  label?: string;
+}
 
 export interface CharacterLook {
   name: string;
@@ -164,12 +215,15 @@ export interface WordTiming {
   t0: number;
   t1: number;
   seg: number;
+  speaker?: SpeakerId;
+  amp?: number;
 }
 
 export interface SegmentTiming {
   id: string;
   idx: number;
   act: number;
+  beat?: number;
   world: WorldId;
   light: LightId;
   weather: WeatherId;
@@ -190,6 +244,11 @@ export interface SegmentTiming {
   thunder: boolean;
   sfx: SfxId | null;
   text: string;
+  speaker?: SpeakerId;
+  shot_preset?: ShotPresetId;
+  sub_shots?: SubShotTiming[];
+  pause_after?: number;
+  diegetic?: DiegeticState | null;
   start: number;
   spoken_end: number;
   end: number;
@@ -199,6 +258,7 @@ export interface SegmentTiming {
 
 export interface TimingsData {
   id: string;
+  schema_version?: number;
   title: string;
   kicker: string;
   premise: string;
@@ -209,6 +269,8 @@ export interface TimingsData {
   total_frames: number;
   segments: SegmentTiming[];
   words: WordTiming[];
+  amp?: number[];
+  shot_count?: number;
 }
 
 export function sceneDefaultWorld(scene: SceneId): WorldId {

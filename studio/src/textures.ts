@@ -69,6 +69,9 @@ export interface TextureLibrary {
   waterBump: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
   softGlow: THREE.CanvasTexture;
+  cloudTex: THREE.CanvasTexture;
+  beamTex: THREE.CanvasTexture;
+  snowBokeh: THREE.CanvasTexture;
   getPlaster: (hex: string, seed?: number) => THREE.CanvasTexture;
   getRoof: (hex: string) => TexPair;
 }
@@ -662,6 +665,102 @@ function createRadialSoftTex(inner: string, outer: string): THREE.CanvasTexture 
   return tex;
 }
 
+
+function createCloudTex(): THREE.CanvasTexture {
+  const W = 256, H = 128;
+  const [c, ctx] = makeCanvas(W, H);
+  const img = ctx.createImageData(W, H);
+  const rng = mulberry32(7711);
+  // Soft FBM noise grid (4 octaves) masked by an elliptical cloud envelope.
+  const grids: number[][][] = [];
+  for (const [gx, gy] of [[4, 3], [8, 5], [16, 9], [32, 18]]) {
+    const g: number[][] = [];
+    for (let y = 0; y <= gy; y++) {
+      const row: number[] = [];
+      for (let x = 0; x <= gx; x++) row.push(rng());
+      g.push(row);
+    }
+    grids.push(g);
+  }
+  const sample = (g: number[][], gx: number, gy: number, u: number, v: number) => {
+    const fx = u * gx, fy = v * gy;
+    const x0 = Math.min(gx - 1, Math.max(0, Math.floor(fx)));
+    const y0 = Math.min(gy - 1, Math.max(0, Math.floor(fy)));
+    const tx = Math.min(1, Math.max(0, fx - x0)), ty = Math.min(1, Math.max(0, fy - y0));
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const a = g[y0][x0], b = g[y0][x0 + 1], d = g[y0 + 1][x0], e = g[y0 + 1][x0 + 1];
+    return (a * (1 - sx) + b * sx) * (1 - sy) + (d * (1 - sx) + e * sx) * sy;
+  };
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1), v = y / (H - 1);
+      const dx = (u - 0.5) / 0.5, dy = (v - 0.5) / 0.48;
+      const env = Math.max(0, 1 - dx * dx * 0.92 - dy * dy);
+      let n = 0, amp = 0.55;
+      for (let o = 0; o < grids.length; o++) {
+        const gx = grids[o][0].length - 1, gy = grids[o].length - 1;
+        n += sample(grids[o], gx, gy, u, v) * amp;
+        amp *= 0.5;
+      }
+      const alpha = Math.max(0, Math.min(1, (n * env * 1.55 - 0.18) * 1.8));
+      const idx = (y * W + x) * 4;
+      img.data[idx] = 255;
+      img.data[idx + 1] = 250;
+      img.data[idx + 2] = 242;
+      img.data[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createBeamTex(): THREE.CanvasTexture {
+  const W = 128, H = 512;
+  const [c, ctx] = makeCanvas(W, H);
+  const gx = ctx.createLinearGradient(0, 0, W, 0);
+  gx.addColorStop(0, "rgba(255,236,190,0)");
+  gx.addColorStop(0.28, "rgba(255,236,190,0.42)");
+  gx.addColorStop(0.5, "rgba(255,246,220,0.8)");
+  gx.addColorStop(0.72, "rgba(255,236,190,0.42)");
+  gx.addColorStop(1, "rgba(255,236,190,0)");
+  ctx.fillStyle = gx;
+  ctx.fillRect(0, 0, W, H);
+  const gy = ctx.createLinearGradient(0, 0, 0, H);
+  gy.addColorStop(0, "rgba(0,0,0,0)");
+  gy.addColorStop(0.18, "rgba(0,0,0,0.15)");
+  gy.addColorStop(0.65, "rgba(0,0,0,0.75)");
+  gy.addColorStop(1, "rgba(0,0,0,1)");
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = gy;
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = "source-over";
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSnowBokehTex(): THREE.CanvasTexture {
+  const S = 128;
+  const [c, ctx] = makeCanvas(S, S);
+  const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, "rgba(255,255,255,0.98)");
+  g.addColorStop(0.38, "rgba(250,253,255,0.9)");
+  g.addColorStop(0.68, "rgba(235,246,255,0.35)");
+  g.addColorStop(1, "rgba(235,246,255,0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createTextureLibrary(): TextureLibrary {
   const plasterCache = new Map<string, THREE.CanvasTexture>();
   const roofTileCache = new Map<string, TexPair>();
@@ -705,6 +804,9 @@ export function createTextureLibrary(): TextureLibrary {
     waterBump: createWaterBump(),
     contactShadow: createRadialSoftTex("rgba(16,18,26,0.58)", "rgba(16,18,26,0.0)"),
     softGlow: createRadialSoftTex("rgba(255,214,128,0.85)", "rgba(255,190,90,0.0)"),
+    cloudTex: createCloudTex(),
+    beamTex: createBeamTex(),
+    snowBokeh: createSnowBokehTex(),
     getPlaster,
     getRoof,
   };
