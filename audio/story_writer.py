@@ -554,7 +554,7 @@ Allowed values ONLY (closed manifest):
 - shot_preset: establishing_wide | tracking_motion | macro_prop_insert | emotional_closeup | two_shot_height_contrast | over_shoulder | door_threshold_reveal | low_angle_sky | high_angle_sunrise_pullback
 - speaker: narrator | hero | partner | third (who speaks this line; use partner/third for their quoted dialogue, narrator otherwise)
 - pauseAfterMs: integer 250..700 (dramatic pause after this beat)
-- diegetic: null | {"kind":"counter","value":1,"label":"lanterns"}
+- diegetic: null | {{"kind":"counter","value":1,"label":"lanterns"}}
 Pick actions the rig truly performs (sit_swing on the park swing, sit_chair_or_bench at table/hearth/log, hug_embrace, hand_hold, lean_comfort_or_kiss,
 push_door_open, walk_stairs, handover_prop when handing a prop over, polish_prop, open_prop, cry_kneel_or_hunch).
 
