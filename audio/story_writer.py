@@ -409,6 +409,9 @@ def parse_prose(raw: str) -> tuple[dict | None, str]:
         else:
             names.append(entry.strip())
             genders.append("neutral")
+    # Some models put the narrator placeholder ("I") in the hero slot; normalize it.
+    if names[0].strip().lower() in ("i", "me", "myself", "narrator", "hero"):
+        names[0] = "Me"
 
     beats = []
     for line in text.splitlines():
@@ -1464,7 +1467,7 @@ def record_history(history_path: Path, story: dict, source: str):
         history["used_archetypes"].append(arch)
     for role in ("hero", "partner"):
         nm = (story.get("cast", {}).get(role) or {}).get("name")
-        if nm and nm not in history["used_names"]:
+        if nm and nm.lower() not in ("i", "me", "myself", "narrator", "hero") and nm not in history["used_names"]:
             history["used_names"].append(nm)
     history["runs"].append({
         "date": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
