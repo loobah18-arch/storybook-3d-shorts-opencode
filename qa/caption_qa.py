@@ -12,8 +12,14 @@ from sanitizer import sanitize_for_tts  # noqa: E402
 HOMO_REV = {"red": "read", "lyve": "live", "liv": "live", "wynd": "wind", "tare": "tear", "teer": "tear"}
 
 
+def _norm_tok(t: str) -> str:
+    return re.sub(r"[^a-z0-9']", "", t.lower().replace("-", ""))
+
+
 def toks(s: str) -> list[str]:
-    return [t.lower() for t in re.findall(r"[A-Za-z0-9]+(?:'[A-Za-z]+)?", s)]
+    # Hyphenated compounds count as one caption word (matching TTS word boundaries).
+    s = re.sub(r"[\u2010\u2011\u2013]", "-", s)
+    return [_norm_tok(t) for t in re.findall(r"[A-Za-z0-9]+(?:['-][A-Za-z]+)*", s)]
 
 
 def main():
@@ -54,18 +60,19 @@ def main():
             if w["t1"] > float(b.get("end", 0)) + 0.35:
                 errors.append(f"{tag}: word {w.get('w')!r} spills past segment end")
             prev_t = max(prev_t, w["t0"])
+        orig_expect = toks(b.get("text", ""))
         expect = toks(sanitize_for_tts(b.get("text", "")))
-        got = [re.sub(r"[^a-z0-9']", "", w["w"].lower()) for w in ws]
+        got = [_norm_tok(w["w"]) for w in ws]
         if len(got) != len(expect):
             errors.append(f"{tag}: caption token count {len(got)} != narration {len(expect)}")
         else:
-            bad = [(g, x) for g, x in zip(got, expect) if g != x and HOMO_REV.get(g) != x]
+            bad = [(g, x) for g, x in zip(got, expect) if g != x and HOMO_REV.get(x) != g]
             if bad:
                 errors.append(f"{tag}: caption words diverge from narration: {bad[:4]}")
-        for g, raw, exp in zip(got, ws, expect):
-            # Only a respelling of an original homograph is a bug (a literal "red book" is fine).
-            if g in HOMO_REV and exp == HOMO_REV[g] and raw["w"].lower() == g:
-                errors.append(f"{tag}: unreverted homograph on screen: {raw['w']!r}")
+            for g, raw, exp, orig in zip(got, ws, expect, orig_expect):
+                # Only a respelling of an original homograph is a bug (a literal "red book" is fine).
+                if HOMO_REV.get(exp) == orig and g == exp:
+                    errors.append(f"{tag}: unreverted homograph on screen: {raw['w']!r}")
         # Duplicate adjacent words in spoken/caption text.
         for a, c in zip(got, got[1:]):
             if a == c:
