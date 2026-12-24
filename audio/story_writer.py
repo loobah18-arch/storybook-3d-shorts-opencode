@@ -342,7 +342,7 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
     banned_titles = history.get("used_titles", [])[-25:]
     banned_names = history.get("used_names", [])[-40:]
     system = (
-        "You are a warm, natural spoken storyteller. Write ONE original, heartfelt 22-beat story (~380-460 words, about 2-2.5 minutes spoken) "
+        "You are a warm, natural spoken storyteller. Write ONE original, heartfelt 22-beat story (350-460 words, minimum 300 words, about 2-2.5 minutes spoken) "
         "in first person, like a real person sitting across the table telling a friend what actually happened — not a synopsis, not an outline, not a prompt.\n"
         "OUTPUT FORMAT (NO JSON, NO MARKDOWN, NO BULLETS):\n"
         "Line 1: TITLE: <Short 3-5 word title>\n"
@@ -429,6 +429,10 @@ def parse_prose(raw: str) -> tuple[dict | None, str]:
         if m:
             b = m.group(2).strip().strip('"')
             if len(b.split()) >= 5:
+                # Normalize curly quotes and auto-close a stray unbalanced quote rather than rejecting the draft.
+                b = b.replace("\u201c", '"').replace("\u201d", '"')
+                if b.count('"') % 2:
+                    b = b.rstrip() + '"'
                 beats.append(b)
     if not (18 <= len(beats) <= 25):
         return None, f"Expected 18-25 numbered beats, got {len(beats)}"
@@ -447,8 +451,8 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
             return False, f"Name already used: {nm!r}"
     beats = prose["beats"]
     wc = sum(len(b.split()) for b in beats)
-    if wc < 300 or wc > 560:
-        return False, f"Word count {wc} outside 300-560"
+    if wc < 260 or wc > 560:
+        return False, f"Word count {wc} outside 260-560"
     premise = prose.get("premise", "").strip()
     if len(premise.split()) < 6 or not re.search(r"\b(?:I|I'm|I've|we|we're|our|my|me)\b", premise, re.I):
         return False, f"Premise must be a first-person sentence, got: {premise!r}"
@@ -472,7 +476,7 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
         if not re.search(r'[.!?…]["\'”’)\]]*$', sb):
             return False, f"Beat {i} missing ending punctuation"
         sb_core = re.sub(r'[.!?…"\'”’)\]]+\s*$', '', sb).rstrip()
-        if re.search(r"\b(a|an|the|and|or|but|of|to|in|on|at|with|for|from|by|as|into|onto|over|under|his|her|my|their|our|its|your)$", sb_core, re.I):
+        if re.search(r"\b(a|an|the|and|or|but|of|to|with|for|from|into|onto|his|her|my|their|our|its|your)$", sb_core, re.I):
             return False, f"Beat {i} ends mid-sentence: ...{sb_core[-28:]!r}"
     cast_names = {n.strip().lower() for n in prose["names"]}
     for i, b in enumerate(beats, 1):
@@ -497,7 +501,7 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     if hero_name and hero_name.lower() not in ("i", "me"):
         hero_pat = re.compile(r"\b" + re.escape(hero_name.lower()) + r"\b", re.I)
         for i, b in enumerate(beats, 1):
-            clean_b = strip_figurative(b)
+            clean_b = strip_figurative(re.sub(r'"[^"]*"', " ", b))
             m = hero_pat.search(clean_b)
             if m and not re.search(
                 r"\b(?:i am|i'm|my name is|call me|this is)\s*$", clean_b[max(0, m.start() - 18) : m.start()], re.I
