@@ -15,11 +15,11 @@ const H = 1920;
 const GRADES: Record<LightId, { contrast: number; sat: number; bright: number; bloom: number; sunX: number; sunY: number; warm: string; cool: string; vig: number }> = {
   morning: { contrast: 1.09, sat: 1.2, bright: 1.02, bloom: 0.38, sunX: 0.3, sunY: 0.22, warm: "rgba(255,201,140,0.26)", cool: "rgba(18,46,92,0.2)", vig: 0.4 },
   day: { contrast: 1.09, sat: 1.18, bright: 1.0, bloom: 0.26, sunX: 0.32, sunY: 0.16, warm: "rgba(255,232,182,0.16)", cool: "rgba(18,52,104,0.18)", vig: 0.34 },
-  golden: { contrast: 1.12, sat: 1.24, bright: 1.0, bloom: 0.52, sunX: 0.78, sunY: 0.44, warm: "rgba(255,160,78,0.34)", cool: "rgba(38,28,82,0.24)", vig: 0.44 },
-  dusk: { contrast: 1.14, sat: 1.18, bright: 0.98, bloom: 0.58, sunX: 0.2, sunY: 0.52, warm: "rgba(255,142,104,0.26)", cool: "rgba(20,26,78,0.32)", vig: 0.48 },
-  storm: { contrast: 1.16, sat: 1.06, bright: 0.97, bloom: 0.5, sunX: 0.5, sunY: 0.18, warm: "rgba(140,180,255,0.18)", cool: "rgba(8,16,42,0.36)", vig: 0.52 },
+  golden: { contrast: 1.11, sat: 1.22, bright: 1.0, bloom: 0.42, sunX: 0.78, sunY: 0.44, warm: "rgba(255,160,78,0.28)", cool: "rgba(38,28,82,0.24)", vig: 0.42 },
+  dusk: { contrast: 1.12, sat: 1.18, bright: 1.0, bloom: 0.5, sunX: 0.2, sunY: 0.52, warm: "rgba(255,142,104,0.26)", cool: "rgba(20,26,78,0.3)", vig: 0.44 },
+  storm: { contrast: 1.1, sat: 1.08, bright: 1.09, bloom: 0.44, sunX: 0.5, sunY: 0.18, warm: "rgba(140,180,255,0.2)", cool: "rgba(8,16,42,0.34)", vig: 0.44 },
   snowy: { contrast: 1.07, sat: 1.1, bright: 1.03, bloom: 0.46, sunX: 0.5, sunY: 0.22, warm: "rgba(220,234,255,0.2)", cool: "rgba(30,50,88,0.22)", vig: 0.36 },
-  sunrise: { contrast: 1.1, sat: 1.24, bright: 1.01, bloom: 0.62, sunX: 0.5, sunY: 0.56, warm: "rgba(255,180,96,0.34)", cool: "rgba(46,34,86,0.2)", vig: 0.42 },
+  sunrise: { contrast: 1.09, sat: 1.22, bright: 1.02, bloom: 0.48, sunX: 0.5, sunY: 0.56, warm: "rgba(255,180,96,0.28)", cool: "rgba(46,34,86,0.2)", vig: 0.4 },
 };
 
 export class StudioEngine {
