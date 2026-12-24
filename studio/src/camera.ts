@@ -397,22 +397,22 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     fov = 48;
     roll = roll || Math.sin(t * 2.4) * 0.015;
   } else if (preset === "emotional_closeup") {
-    camPos = [target.x + 0.22, 1.64, target.z + 3.1];
-    lookAt = [target.x, 1.5, target.z];
+    camPos = [target.x + 0.22, 1.66, target.z + 3.65];
+    lookAt = [target.x, 1.46, target.z];
     fov = 34;
   } else if (preset === "macro_prop_insert") {
     if (hasProp) {
-      camPos = [target.x + 0.1 * target.facing, 1.34, target.z + 3.85];
-      lookAt = [target.x + 0.14 * target.facing, 1.28, target.z];
+      camPos = [target.x + 0.1 * target.facing, 1.36, target.z + 4.45];
+      lookAt = [target.x + 0.14 * target.facing, 1.26, target.z];
       fov = 36;
     } else {
-      camPos = [target.x + 0.22, 1.64, target.z + 3.1];
-      lookAt = [target.x, 1.5, target.z];
+      camPos = [target.x + 0.22, 1.66, target.z + 3.65];
+      lookAt = [target.x, 1.46, target.z];
       fov = 34;
     }
   } else if (preset === "two_shot_height_contrast") {
-    camPos = [midX + lerp(-0.3, 0.3, e), 1.62, midZ + 7.2];
-    lookAt = [midX, 1.32, midZ];
+    camPos = [midX + lerp(-0.3, 0.3, e), 1.64, midZ + 8.6];
+    lookAt = [midX, 1.34, midZ];
     fov = 42;
   } else if (preset === "over_shoulder") {
     const fgRole = visRoles.find((r) => r !== targetRole) || targetRole;
@@ -422,8 +422,8 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
       lookAt = [midX, 1.4, midZ];
       fov = 44;
     } else {
-      camPos = [target.x + 0.22, 1.64, target.z + 3.1];
-      lookAt = [target.x, 1.5, target.z];
+      camPos = [target.x + 0.22, 1.66, target.z + 3.65];
+      lookAt = [target.x, 1.46, target.z];
       fov = 34;
     }
   } else if (preset === "door_threshold_reveal") {
