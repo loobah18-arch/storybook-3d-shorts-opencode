@@ -2,12 +2,14 @@
   "used_ids": [
     "20261223_snowbound_bread_bond",
     "20261223_fog_bell_whisper",
-    "20261223_tulip_dawn_promise"
+    "20261223_tulip_dawn_promise",
+    "20261224_silent_snow_gift"
   ],
   "used_titles": [
     "Snowbound Bread Bond",
     "Fog Bell Whisper",
-    "Tulip Dawn Promise"
+    "Tulip Dawn Promise",
+    "Silent Snow Gift"
   ],
   "used_names": [
     "Alex",
@@ -15,12 +17,15 @@
     "Owen",
     "Mara",
     "Sam",
-    "Lena"
+    "Lena",
+    "I",
+    "Eli"
   ],
   "used_archetypes": [
     "bridge_bell",
     "forest_notebook",
-    "flower_planter"
+    "flower_planter",
+    "lighthouse_friend"
   ],
   "runs": [
     {
@@ -45,6 +50,14 @@
       "title": "Tulip Dawn Promise",
       "archetype": "flower_planter",
       "prop_focus": "paper_boat",
+      "source": "groq:openai/gpt-oss-120b"
+    },
+    {
+      "date": "2026-12-24T15:06:26.390555Z",
+      "id": "20261224_silent_snow_gift",
+      "title": "Silent Snow Gift",
+      "archetype": "lighthouse_friend",
+      "prop_focus": "gift_box",
       "source": "groq:openai/gpt-oss-120b"
     }
   ]
