@@ -872,7 +872,7 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
     const lift = Math.max(liftL, liftR);
     shiftX = sw * 10;
     bobY = -lift * 16 - 2;
-    tilt = 0.1 + sw * 0.04;
+    tilt = 0.14 + sw * 0.035;
     squashX = 1.03 - lift * 0.04;
     squashY = 0.97 + lift * 0.05;
     legL = {
@@ -893,15 +893,15 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
     const armRf = liftL;
     armL = {
       elbX: -torsoW * 0.66,
-      elbY: -torsoH * 0.34 - armLf * 10,
-      handX: -torsoW * 0.54 + armLf * torsoW * 0.28,
-      handY: 4 - armLf * torsoH * 0.52,
+      elbY: -torsoH * 0.36 - armLf * 12,
+      handX: -torsoW * 0.56 + armLf * torsoW * 0.36,
+      handY: 22 - armLf * torsoH * 0.68,
     };
     armR = {
       elbX: torsoW * 0.66,
-      elbY: -torsoH * 0.34 - armRf * 10,
-      handX: torsoW * 0.54 - armRf * torsoW * 0.28,
-      handY: 4 - armRf * torsoH * 0.52,
+      elbY: -torsoH * 0.36 - armRf * 12,
+      handX: torsoW * 0.56 - armRf * torsoW * 0.36,
+      handY: 22 - armRf * torsoH * 0.68,
     };
   } else if (action === "wave") {
     const w = Math.sin(t * 7.2);

@@ -34,7 +34,7 @@ export class CaptionRenderer {
     const ch = this.chunks.find((c) => t >= c.t0 - 0.04 && t <= c.t1);
     if (!ch) return;
 
-    const fontSize = 72;
+    const fontSize = 88;
     ctx.save();
     ctx.font = `900 ${fontSize}px "DejaVu Sans", "Liberation Sans", "Noto Sans", system-ui, sans-serif`;
     ctx.textBaseline = "middle";
@@ -42,16 +42,35 @@ export class CaptionRenderer {
     ctx.lineJoin = "round";
     ctx.miterLimit = 2;
 
-    const spaceW = ctx.measureText(" ").width * 1.08;
-    const widths = ch.words.map((w) => ctx.measureText(w.w).width);
-    const totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, ch.words.length - 1);
+    const labels = ch.words.map((w) => w.w.toUpperCase());
+    const spaceW = ctx.measureText(" ").width * 1.1;
+    let widths = labels.map((w) => ctx.measureText(w).width);
+    // Keep even 3-word bursts inside the 1080 frame
+    const maxW = width - 110;
+    let totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, ch.words.length - 1);
+    ctx.restore();
+    let popFont = fontSize;
+    if (totalW > maxW) {
+      popFont = Math.floor(fontSize * (maxW / totalW));
+      totalW = maxW;
+      ctx.save();
+      ctx.font = `900 ${popFont}px "DejaVu Sans", "Liberation Sans", "Noto Sans", system-ui, sans-serif`;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      widths = labels.map((w) => ctx.measureText(w).width);
+      totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, ch.words.length - 1);
+    } else {
+      ctx.save();
+    }
 
-    // Subtle entrance pop (1.0 -> 1.06 -> 1.0 within first 0.11s)
+    // Punchy entrance pop on each new burst
     const dt = Math.max(0, t - ch.t0);
-    const pop = dt < 0.11 ? 0.92 + Math.sin((dt / 0.11) * (Math.PI * 0.65)) * 0.14 : 1.0;
+    const pop = dt < 0.11 ? 0.88 + Math.sin((dt / 0.11) * (Math.PI * 0.68)) * 0.18 : 1.0;
 
-    // Lower third safe band clear of faces & YouTube Shorts bottom chrome
-    const cy = Math.round(height * 0.785);
+    // Lower-middle caption band, clear of faces and Shorts bottom chrome
+    const cy = Math.round(height * 0.775);
     ctx.translate(width / 2, cy);
     ctx.scale(pop, pop);
 
@@ -59,22 +78,23 @@ export class CaptionRenderer {
     for (let i = 0; i < ch.words.length; i++) {
       const w = ch.words[i];
       const active = t >= w.t0 - 0.02 && t <= w.t1 + 0.06;
+      const label = labels[i];
 
       // Soft dark grounding drop shadow
       ctx.save();
-      ctx.translate(0, 6);
-      ctx.fillStyle = "rgba(0,0,0,0.52)";
-      ctx.fillText(w.w, x, 0);
+      ctx.translate(0, 8);
+      ctx.fillStyle = "rgba(0,0,0,0.55)";
+      ctx.fillText(label, x, 0);
       ctx.restore();
 
       // Thick dark ink outline for instant legibility over bright snow OR night storm
-      ctx.lineWidth = 16;
-      ctx.strokeStyle = "#161214";
-      ctx.strokeText(w.w, x, 0);
+      ctx.lineWidth = 20;
+      ctx.strokeStyle = "#141013";
+      ctx.strokeText(label, x, 0);
 
       // Warm golden highlight on the spoken word, crisp cream-white on rest
-      ctx.fillStyle = active ? "#ffd66b" : "#ffffff";
-      ctx.fillText(w.w, x, 0);
+      ctx.fillStyle = active ? "#ffd447" : "#fffdf5";
+      ctx.fillText(label, x, 0);
 
       x += widths[i] + spaceW;
     }
