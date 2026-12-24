@@ -279,7 +279,8 @@ export class StudioEngine {
           const foot = this.projectPoint(new THREE.Vector3(a.x, a.y + 0.05, a.z));
           const head = this.projectPoint(new THREE.Vector3(a.x, a.y + 1.9, a.z));
           const crown = this.projectPoint(new THREE.Vector3(a.x, a.y + 2.15, a.z));
-          if (head.z < -1 || head.z > 1) continue;
+          // Skip actors fully outside the frame (e.g. partner in a solo closeup).
+          if (head.z < -1 || head.z > 1 || head.x < -40 || head.x > W + 40) continue;
           if (crown.y < SAFE_TOP) {
             violations.push({ seg: seg.id, preset: p.shotPreset, u, kind: "top_safe_margin", detail: `${name} crown y=${Math.round(crown.y)} < ${SAFE_TOP}` });
           }
