@@ -92,9 +92,8 @@ PREFERRED_MODELS = [
 ]
 
 BANNED_PHRASES = [
-    "ethan", "maya", "leo", "nora", "lantern bridge",
-    "garrick", "liora", "maren", "brass fish",
-    "tessa", "clara", "bell that rang late", "fogbound promise",
+    "lantern bridge", "brass fish",
+    "bell that rang late", "fogbound promise",
     "whistling postman", "dumbest math", "whole saturday",
     "too much sugar", "pinky promise", "loud. obnoxious. perfect",
     "she thinks we didn't notice", "stopped walking her home",
@@ -435,8 +434,8 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
             return False, f"Name already used: {nm!r}"
     beats = prose["beats"]
     wc = sum(len(b.split()) for b in beats)
-    if wc < 310 or wc > 520:
-        return False, f"Word count {wc} outside 310-520"
+    if wc < 300 or wc > 560:
+        return False, f"Word count {wc} outside 300-560"
     premise = prose.get("premise", "").strip()
     if len(premise.split()) < 6 or not re.search(r"\b(?:I|I'm|I've|we|we're|our|my|me)\b", premise, re.I):
         return False, f"Premise must be a first-person sentence, got: {premise!r}"
@@ -445,11 +444,14 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     joined = " ".join([title, premise] + beats).lower()
     first_person_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|my|me|mine|we|we're|we've|we'd|we'll|our|ours|us)\b", re.I)
     active_narrator_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|we|we're|we've|we'd|we'll)\b", re.I)
+    pronounless: list[int] = []
     for i, b in enumerate(beats, 1):
         if not first_person_re.search(b):
-            return False, f"Beat {i} is not first person"
+            pronounless.append(i)
         if len(re.findall(r'["“”]', b)) % 2:
             return False, f"Beat {i} has an unclosed quotation mark"
+    if len(pronounless) > 2:
+        return False, f"Beats lack first-person voice (e.g. beat {pronounless[0]})"
     if sum(1 for b in beats if active_narrator_re.search(b)) < 14:
         return False, "Narrator 'I' is not active enough across the beats"
     for i, b in enumerate(beats, 1):
@@ -1532,7 +1534,12 @@ def main():
         assert not validate_prose(bad_meta, {})[0], "outline phrase must be rejected"
         bad_pov = {**sample, "beats": list(sample["beats"])}
         bad_pov["beats"][0] = "The bell rings softly beside the mossy log in the forest trail."
-        assert not validate_prose(bad_pov, {})[0], "non-first-person beat must be rejected"
+        bad_pov["beats"][1] = "Rain falls hard on the wooden planks of the old bridge."
+        bad_pov["beats"][2] = "The lantern glows warmly beside the harbor pier."
+        assert not validate_prose(bad_pov, {})[0], "non-first-person beats must be rejected"
+        one_pov = {**sample, "beats": list(sample["beats"])}
+        one_pov["beats"][0] = "The bell rings softly beside the mossy log in the forest trail."
+        assert validate_prose(one_pov, {})[0], "one atmospheric visual beat must be allowed"
         bad_premise = {**sample, "premise": "A foggy day, a bell, and a secret note."}
         assert not validate_prose(bad_premise, {})[0], "outline-style premise must be rejected"
         bad_quote = {**sample, "beats": list(sample["beats"])}
