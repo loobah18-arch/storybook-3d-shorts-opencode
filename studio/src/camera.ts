@@ -382,6 +382,7 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
   const visRoles = (["hero", "partner", "third"] as ActorRole[]).filter((r) => rolePos(r).visible);
   const midX = visRoles.length ? visRoles.reduce((s, r) => s + rolePos(r).x, 0) / visRoles.length : target.x;
   const midZ = visRoles.length ? visRoles.reduce((s, r) => s + rolePos(r).z, 0) / visRoles.length : target.z;
+  const maxActorZ = visRoles.length ? Math.max(...visRoles.map((r) => rolePos(r).z)) : target.z;
   const hasProp = (targetRole === "hero" ? seg.hero_prop : targetRole === "partner" ? seg.partner_prop : seg.third_prop) != null;
 
   if (preset === "establishing_wide") {
@@ -389,48 +390,49 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     camPos[1] = Math.max(camPos[1], 2.35);
     fov = Math.min(56, fov + 5);
   } else if (preset === "tracking_motion") {
-    camPos = [target.x + 0.9, 1.36 + (seg.hero_action === "run" || seg.hero_action === "run_urgent" ? 0.08 : 0), target.z + 4.7];
-    lookAt = [target.x, 1.24, target.z];
-    fov = 47;
+    const duoMove = visRoles.length > 1;
+    const cx = duoMove ? midX + 0.4 : target.x + 0.9;
+    camPos = [cx, 1.44 + (seg.hero_action === "run" || seg.hero_action === "run_urgent" ? 0.08 : 0), (duoMove ? midZ : target.z) + 7.0];
+    lookAt = [duoMove ? midX : target.x, 1.24, duoMove ? midZ : target.z];
+    fov = 48;
     roll = roll || Math.sin(t * 2.4) * 0.015;
   } else if (preset === "emotional_closeup") {
-    camPos = [target.x + 0.34, 1.64, target.z + 3.05];
+    camPos = [target.x + 0.22, 1.64, target.z + 3.1];
     lookAt = [target.x, 1.5, target.z];
     fov = 34;
   } else if (preset === "macro_prop_insert") {
     if (hasProp) {
-      camPos = [target.x + 0.22, 1.16, target.z + 2.05];
-      lookAt = [target.x + 0.34 * target.facing, 1.06, target.z];
-      fov = 30;
+      camPos = [target.x + 0.1 * target.facing, 1.34, target.z + 3.85];
+      lookAt = [target.x + 0.14 * target.facing, 1.28, target.z];
+      fov = 36;
     } else {
-      camPos = [target.x + 0.34, 1.64, target.z + 3.05];
+      camPos = [target.x + 0.22, 1.64, target.z + 3.1];
       lookAt = [target.x, 1.5, target.z];
       fov = 34;
     }
   } else if (preset === "two_shot_height_contrast") {
-    camPos = [midX + lerp(-0.55, 0.55, e), 1.62, midZ + 5.35];
-    lookAt = [midX, 1.3, midZ];
+    camPos = [midX + lerp(-0.3, 0.3, e), 1.62, midZ + 7.2];
+    lookAt = [midX, 1.32, midZ];
     fov = 42;
   } else if (preset === "over_shoulder") {
     const fgRole = visRoles.find((r) => r !== targetRole) || targetRole;
     const fg = rolePos(fgRole);
-    const bg = targetRole === fgRole ? target : target;
     if (visRoles.length > 1) {
-      camPos = [fg.x + (fg.x <= bg.x ? 0.72 : -0.72), 1.78, fg.z + 1.5];
-      lookAt = [bg.x, 1.48, bg.z];
-      fov = 40;
+      camPos = [midX + (fg.x <= target.x ? -0.35 : 0.35), 1.7, maxActorZ + 7.4];
+      lookAt = [midX, 1.4, midZ];
+      fov = 44;
     } else {
-      camPos = [target.x + 0.34, 1.64, target.z + 3.05];
+      camPos = [target.x + 0.22, 1.64, target.z + 3.1];
       lookAt = [target.x, 1.5, target.z];
       fov = 34;
     }
   } else if (preset === "door_threshold_reveal") {
-    camPos = [midX + 0.4, 1.3, midZ + lerp(6.4, 4.9, e)];
+    camPos = [midX + 0.35, 1.35, midZ + lerp(8.2, 7.0, e)];
     lookAt = [midX, 1.42, midZ];
     fov = 46;
   } else if (preset === "low_angle_sky") {
-    camPos = [midX, 0.84, midZ + 5.7];
-    lookAt = [midX, 2.45, midZ - 3.4];
+    camPos = [midX, target.y + 0.78, midZ + 9.5];
+    lookAt = [midX, target.y + 2.35, midZ - 1.5];
     fov = 46;
   } else if (preset === "high_angle_sunrise_pullback") {
     camPos = [midX * 0.35, lerp(3.9, 5.3, e), midZ + lerp(6.6, 9.6, e)];

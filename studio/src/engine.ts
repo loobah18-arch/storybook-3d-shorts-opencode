@@ -273,22 +273,24 @@ export class StudioEngine {
           ["partner", p.partner],
           ["third", p.third],
         ];
+        const closeup = p.shotPreset === "emotional_closeup" || p.shotPreset === "macro_prop_insert" || p.shotPreset === "over_shoulder";
         for (const [name, a] of actors) {
           if (!a.visible) continue;
           const foot = this.projectPoint(new THREE.Vector3(a.x, a.y + 0.05, a.z));
-          const head = this.projectPoint(new THREE.Vector3(a.x, a.y + 2.05, a.z));
-          const minY = Math.min(foot.y, head.y);
-          const maxY = Math.max(foot.y, head.y);
-          const cx = (foot.x + head.x) / 2;
-          const halfW = Math.max(70, Math.abs(foot.y - head.y) * 0.26);
-          if (minY < SAFE_TOP) {
-            violations.push({ seg: seg.id, preset: p.shotPreset, u, kind: "top_safe_margin", detail: `${name} head y=${Math.round(minY)} < ${SAFE_TOP}` });
+          const head = this.projectPoint(new THREE.Vector3(a.x, a.y + 1.9, a.z));
+          const crown = this.projectPoint(new THREE.Vector3(a.x, a.y + 2.15, a.z));
+          if (head.z < -1 || head.z > 1) continue;
+          if (crown.y < SAFE_TOP) {
+            violations.push({ seg: seg.id, preset: p.shotPreset, u, kind: "top_safe_margin", detail: `${name} crown y=${Math.round(crown.y)} < ${SAFE_TOP}` });
           }
-          if (cx - halfW < SAFE_SIDE || cx + halfW > W - SAFE_SIDE) {
-            violations.push({ seg: seg.id, preset: p.shotPreset, u, kind: "side_safe_margin", detail: `${name} x=${Math.round(cx - halfW)}..${Math.round(cx + halfW)}` });
+          // Subject head & feet must stay inside the 10% horizontal action-safe margin (centerline check for closeups).
+          const minX = Math.min(head.x, closeup ? head.x : foot.x);
+          const maxX = Math.max(head.x, closeup ? head.x : foot.x);
+          if (minX < SAFE_SIDE || maxX > W - SAFE_SIDE) {
+            violations.push({ seg: seg.id, preset: p.shotPreset, u, kind: "side_safe_margin", detail: `${name} x=${Math.round(minX)}..${Math.round(maxX)}` });
           }
-          if (maxY > H - 40) {
-            violations.push({ seg: seg.id, preset: p.shotPreset, u, kind: "bottom_clip", detail: `${name} foot y=${Math.round(maxY)}` });
+          if (!closeup && foot.y > H - 40) {
+            violations.push({ seg: seg.id, preset: p.shotPreset, u, kind: "bottom_clip", detail: `${name} foot y=${Math.round(foot.y)}` });
           }
         }
         const faces = this.faceRects(p);

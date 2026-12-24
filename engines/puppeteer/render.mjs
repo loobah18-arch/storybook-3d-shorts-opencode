@@ -152,10 +152,11 @@ async function run() {
       for (let i = 0; i < shots.length; i++) {
         const s = shots[i];
         const t0 = Date.now();
-        const dataUrl = await page.evaluate((seg, idx) => {
-          window.__studio.renderStill(seg, 0.45, seg.start + 0.45, true);
+        const seg = { ...s, start: i, end: i + 1 };
+        const dataUrl = await page.evaluate((seg2, idx) => {
+          window.__studio.renderStill(seg2, 0.45, seg2.start + 0.45, true);
           return document.getElementById("out").toDataURL("image/jpeg", 0.92);
-        }, s, i);
+        }, seg, i);
         const buf = Buffer.from(dataUrl.split(",")[1], "base64");
         fs.writeFileSync(path.join(previewDir, `${s.name}.jpg`), buf);
         console.log(`[Preview ${i + 1}/16] ${s.name}.jpg (${Date.now() - t0}ms)`);
