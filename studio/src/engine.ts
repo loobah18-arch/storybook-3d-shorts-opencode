@@ -211,6 +211,7 @@ export class StudioEngine {
     const hidden = new Set<THREE.Object3D>();
     const occluders = this.collectOccluders(plan.world);
     const ray = new THREE.Raycaster();
+    ray.camera = this.camera;
     const origin = new THREE.Vector3();
     const dir = new THREE.Vector3();
     for (const u of this.sampleUs(seg)) {
@@ -231,6 +232,7 @@ export class StudioEngine {
         ray.far = dist - 0.35;
         const hits = ray.intersectObjects(occluders, true);
         for (const h of hits) {
+          if ((h.object as THREE.Sprite).isSprite) continue;
           let o: THREE.Object3D | null = h.object;
           let rootHit: THREE.Object3D | null = null;
           while (o) {
