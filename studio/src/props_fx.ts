@@ -93,6 +93,7 @@ export function makeBroadleafTree(
     swayList.push({ node: crown, phase: rng() * Math.PI * 2, amp: 0.025 + rng() * 0.015, baseRotZ: 0 });
   }
   g.scale.setScalar(scale);
+  g.userData.isOccluder = true;
   return g;
 }
 
@@ -157,6 +158,7 @@ export function makePineTree(
     swayList.push({ node: foliage, phase: rng() * Math.PI * 2, amp: 0.018, baseRotZ: 0 });
   }
   g.scale.setScalar(scale);
+  g.userData.isOccluder = true;
   return g;
 }
 
@@ -372,6 +374,7 @@ export function makeLampPost(
     g.add(pointLight);
   }
   if (lamps) lamps.push({ glowMat, glassMat, pointLight });
+  g.userData.isOccluder = true;
   return g;
 }
 
@@ -458,6 +461,7 @@ export function makeRowboat(tex: TextureLibrary): THREE.Group {
 
 export function makeSignPost(tex: TextureLibrary, text: string): THREE.Group {
   const g = new THREE.Group();
+  g.userData.isOccluder = true;
   const wood = new THREE.MeshStandardMaterial({ map: tex.woodDeck.map, color: 0x6b482c, roughness: 0.88 });
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 2.2, 6), wood);
   post.position.y = 1.1;
@@ -465,27 +469,33 @@ export function makeSignPost(tex: TextureLibrary, text: string): THREE.Group {
   g.add(post);
 
   const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 64;
+  c.width = 512;
+  c.height = 128;
   const ctx = c.getContext("2d")!;
   ctx.fillStyle = "#efe0be";
-  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillRect(0, 0, 512, 128);
   ctx.strokeStyle = "#3a2818";
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, 250, 58);
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 118);
   ctx.fillStyle = "#2b1d12";
-  ctx.font = "bold 28px serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, 128, 33);
+  let fs = 64;
+  ctx.font = `800 ${fs}px "DejaVu Sans", "Liberation Sans", sans-serif`;
+  while (fs > 26 && ctx.measureText(text).width > 512 - 44) {
+    fs -= 2;
+    ctx.font = `800 ${fs}px "DejaVu Sans", "Liberation Sans", sans-serif`;
+  }
+  ctx.fillText(text, 256, 68);
   const stex = new THREE.CanvasTexture(c);
   stex.colorSpace = THREE.SRGBColorSpace;
+  stex.anisotropy = 4;
   const board = new THREE.Mesh(
-    new THREE.BoxGeometry(1.05, 0.28, 0.06),
+    new THREE.BoxGeometry(1.55, 0.39, 0.06),
     new THREE.MeshStandardMaterial({ map: stex, roughness: 0.8 })
   );
-  board.position.set(0.32, 1.88, 0);
-  board.rotation.z = -0.04;
+  board.position.set(0.3, 1.88, 0);
+  board.rotation.z = -0.035;
   board.castShadow = true;
   g.add(board);
   return g;
@@ -537,9 +547,10 @@ export class FxSystem {
     this.rainGroup = new THREE.Group();
     const rGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.85, 4);
     const rMat = new THREE.MeshBasicMaterial({ color: 0xbdd8f5, transparent: true, opacity: 0.52, depthWrite: false });
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < 150; i++) {
       const m = new THREE.Mesh(rGeo, rMat);
-      m.rotation.z = 0.14;
+      m.rotation.z = 0.24;
+      m.scale.set(0.7 + rng() * 0.9, 0.65 + rng() * 1.25, 1);
       this.rainGroup.add(m);
       this.rainDrops.push(m);
     }
@@ -557,11 +568,33 @@ export class FxSystem {
     }
     this.group.add(this.rainGroup);
 
-    // Snowflakes
+    // Soft round bokeh snowflakes (radial sprite texture, depth-scaled, never square)
     this.snowGroup = new THREE.Group();
-    const sGeo = new THREE.SphereGeometry(0.048, 5, 5);
-    const sMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
-    for (let i = 0; i < 130; i++) {
+    const bokehCanvas = document.createElement("canvas");
+    bokehCanvas.width = 128;
+    bokehCanvas.height = 128;
+    const bctx = bokehCanvas.getContext("2d")!;
+    const bg = bctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    bg.addColorStop(0, "rgba(255,255,255,0.98)");
+    bg.addColorStop(0.4, "rgba(250,253,255,0.86)");
+    bg.addColorStop(0.7, "rgba(235,246,255,0.32)");
+    bg.addColorStop(1, "rgba(235,246,255,0)");
+    bctx.fillStyle = bg;
+    bctx.beginPath();
+    bctx.arc(64, 64, 64, 0, Math.PI * 2);
+    bctx.fill();
+    const sTex = new THREE.CanvasTexture(bokehCanvas);
+    sTex.colorSpace = THREE.SRGBColorSpace;
+    const sGeo = new THREE.PlaneGeometry(0.3, 0.3);
+    const sMat = new THREE.MeshBasicMaterial({
+      map: sTex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    for (let i = 0; i < 150; i++) {
       const m = new THREE.Mesh(sGeo, sMat);
       this.snowGroup.add(m);
       this.snowFlakes.push(m);
@@ -665,7 +698,7 @@ export class FxSystem {
       for (let i = 0; i < this.rainDrops.length; i++) {
         const s = this.seeds[i];
         const y = 13.5 - ((t * 16.5 * s.sp + s.y) % 13.5);
-        this.rainDrops[i].position.set(center.x + s.x * 0.72 + ((t * 2.1 + s.ph) % 3) - 1.5, y, center.z + s.z * 0.72);
+        this.rainDrops[i].position.set(center.x + s.x * 0.78 + ((t * 2.9 + s.ph) % 3.4) - 1.7, y, center.z + s.z * 0.78);
       }
       for (let i = 0; i < this.splashRings.length; i++) {
         const s = this.seeds[i];
@@ -681,11 +714,12 @@ export class FxSystem {
     if (this.snowGroup.visible) {
       for (let i = 0; i < this.snowFlakes.length; i++) {
         const s = this.seeds[i];
-        const y = 12 - ((t * 1.45 * s.sp + s.y) % 12);
-        const dx = Math.sin(t * 1.1 + s.ph) * 1.3;
-        const dz = Math.cos(t * 0.85 + s.ph) * 1.1;
-        this.snowFlakes[i].position.set(center.x + s.x * 0.7 + dx, center.y + y, center.z + s.z * 0.7 + dz);
-        this.snowFlakes[i].scale.setScalar(s.scale);
+        const depth = 0.55 + (i % 5) * 0.24;
+        const y = 12 - ((t * (1.15 + depth * 0.5) * s.sp + s.y) % 12);
+        const dx = Math.sin(t * 0.85 + s.ph) * 1.5 + t * 0.22 * depth;
+        const dz = Math.cos(t * 0.7 + s.ph) * 1.15;
+        this.snowFlakes[i].position.set(center.x + s.x * 0.78 + dx, center.y + y, center.z + s.z * 0.78 + dz);
+        this.snowFlakes[i].scale.setScalar(s.scale * depth * 1.35);
       }
     }
 

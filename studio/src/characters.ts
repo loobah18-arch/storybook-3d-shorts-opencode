@@ -9,6 +9,7 @@ export interface PoseInput {
   t: number;
   facing?: 1 | -1;
   talking?: boolean;
+  mouthAmp?: number;
   blinkPhase?: number;
   lightTint?: string;
 }
@@ -133,7 +134,8 @@ function drawProp(ctx: CanvasRenderingContext2D, prop: PropId, x: number, y: num
   const ink = "#231a18";
 
   switch (prop) {
-    case "lantern": {
+    case "lantern":
+    case "spare_lamp": {
       const sway = Math.sin(t * 2.4) * 0.08;
       ctx.rotate(sway);
       // Warm glow halo
@@ -448,6 +450,43 @@ function drawProp(ctx: CanvasRenderingContext2D, prop: PropId, x: number, y: num
       }
       break;
     }
+    case "pinecone": {
+      ctx.fillStyle = "#8a5a34";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 16, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "#5b3620";
+      ctx.lineWidth = 2.6;
+      for (let r = -2; r <= 2; r++) {
+        for (let c = -1; c <= 1; c++) {
+          ctx.beginPath();
+          ctx.arc(c * 8 + (r % 2) * 3, r * 7, 5, Math.PI * 0.1, Math.PI * 0.9);
+          ctx.stroke();
+        }
+      }
+      break;
+    }
+    case "blanket": {
+      ctx.fillStyle = "#d98a72";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(-28, -12, 56, 26, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "#f6e2c8";
+      ctx.lineWidth = 4;
+      for (const lx of [-16, 0, 16]) {
+        ctx.beginPath();
+        ctx.moveTo(lx, -10);
+        ctx.lineTo(lx, 12);
+        ctx.stroke();
+      }
+      break;
+    }
     case "snowball": {
       ctx.fillStyle = "#f2f7fc";
       ctx.strokeStyle = "#6e87a6";
@@ -468,7 +507,8 @@ function drawFace(
   blink: boolean,
   talking: boolean,
   look: CharacterLook,
-  t: number
+  t: number,
+  mouthAmp = 0
 ) {
   const ink = "#231a18";
   ctx.save();
@@ -499,7 +539,7 @@ function drawFace(
     blink ||
     expr === "smile_closed" ||
     expr === "laugh" ||
-    expr === "cry" ||
+    expr === "cry" || expr === "crying_stream" ||
     expr === "relief";
 
   const dart = Math.sin(t * 0.9) > 0.65 ? 3 : Math.sin(t * 0.9) < -0.65 ? -2.5 : 0;
@@ -511,7 +551,7 @@ function drawFace(
     if (closed) {
       ctx.lineWidth = 5.5;
       ctx.beginPath();
-      if (expr === "cry") {
+      if (expr === "cry" || expr === "crying_stream") {
         ctx.moveTo(cx - 11, ey - 5);
         ctx.lineTo(cx + 2 * -s, ey + 2);
         ctx.lineTo(cx + 11, ey + 8);
@@ -571,13 +611,18 @@ function drawFace(
   ctx.fill();
 
   // Falling tear drops on cry
-  if (expr === "cry") {
+  if (expr === "cry" || expr === "crying_stream") {
+    const stream = expr === "crying_stream";
+    const count = stream ? 7 : 1;
     for (const s of [-1, 1]) {
-      const td = (t * 28 + (s > 0 ? 14 : 0)) % 36;
-      ctx.fillStyle = "rgba(130,205,250,0.88)";
-      ctx.beginPath();
-      ctx.ellipse(s * ex + s * 4, ey + 14 + td, 5.5, 8.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      for (let d = 0; d < count; d++) {
+        const span = stream ? 16 : 36;
+        const td = (t * (stream ? 52 : 28) + (s > 0 ? 14 : 0) + d * (span / count)) % span;
+        ctx.fillStyle = stream ? "rgba(168,224,255,0.9)" : "rgba(130,205,250,0.88)";
+        ctx.beginPath();
+        ctx.ellipse(s * ex + s * (stream ? 5 : 4), ey + 12 + td, stream ? 4.2 : 5.5, stream ? 8.5 : 8.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
@@ -614,7 +659,8 @@ function drawFace(
   const my = 31;
   ctx.strokeStyle = ink;
   ctx.lineWidth = 4.8;
-  const talkOpen = talking ? Math.abs(Math.sin(t * 15.5)) * 8.5 : 0;
+  const amp = Math.max(0, Math.min(1, mouthAmp || 0));
+  const talkOpen = talking ? Math.max(3.4, amp * 15.5 * (0.62 + 0.38 * Math.abs(Math.sin(t * 15.5)))) : 0;
   if (expr === "laugh" || expr === "grin") {
     ctx.fillStyle = "#5c2020";
     ctx.beginPath();
@@ -630,7 +676,7 @@ function drawFace(
     ctx.ellipse(0, my + 2, 9, 12, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  } else if (expr === "sad" || expr === "cry" || expr === "angry" || expr === "stern") {
+  } else if (expr === "sad" || expr === "cry" || expr === "crying_stream" || expr === "angry" || expr === "stern") {
     ctx.beginPath();
     ctx.arc(0, my + 12, 13, Math.PI * 1.18, Math.PI * 1.82);
     ctx.stroke();
@@ -802,7 +848,16 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   ctx.clearRect(0, 0, CW, CH);
   ctx.save();
 
-  const { action, expr, prop, t, facing = 1, talking = false, blinkPhase = 0 } = pose;
+  const { expr, prop, t, facing = 1, talking = false, mouthAmp = 0, blinkPhase = 0 } = pose;
+  const baseAction = pose.action;
+  const action: ActionId =
+    baseAction === "run_urgent" ? "run" :
+    baseAction === "sit_chair_or_bench" ? "sit" :
+    baseAction === "sit_wall_slump" ? "sit" :
+    baseAction === "handover_prop" ? "handover" :
+    baseAction === "cry_kneel_or_hunch" ? "kneel" :
+    baseAction === "walk_stairs" ? "walk" :
+    baseAction;
   const blink = ((t + blinkPhase) % 3.9) > 3.74;
 
   // Build proportions (softer storybook roundness, NOT blocky, NOT sticks!)
@@ -828,13 +883,13 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
 
   if (action === "walk") {
     // Front-view stride: weight rocks over the planted boot while the other steps out and lands.
-    const ph = t * 6.4;
+    const ph = t * (baseAction === "walk_stairs" ? 7.6 : 6.4);
     motionPhase = ph;
     const sw = Math.sin(ph);
     const liftL = Math.max(0, sw);
     const liftR = Math.max(0, -sw);
     shiftX = sw * 8;
-    bobY = -Math.max(liftL, liftR) * 7;
+    bobY = -Math.max(liftL, liftR) * (baseAction === "walk_stairs" ? 15 : 7);
     tilt = sw * 0.035;
     legL = {
       kneeX: -28 - liftL * 14,
@@ -864,7 +919,7 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
     };
   } else if (action === "run") {
     // Front-view run: driving knees kick outward, torso bounces with a forward lean and arms pump to the chest.
-    const ph = t * 10.5;
+    const ph = t * (baseAction === "run_urgent" ? 12.2 : 10.5);
     motionPhase = ph;
     const sw = Math.sin(ph);
     const liftL = Math.max(0, sw);
@@ -906,20 +961,81 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   } else if (action === "wave") {
     const w = Math.sin(t * 7.2);
     armR = { elbX: torsoW * 0.68, elbY: -torsoH * 0.72, handX: torsoW * 0.8 + w * 22, handY: -torsoH - 36 + w * 8 };
-  } else if (action === "sit" || action === "cry_sit") {
+  } else if (baseAction === "sit_swing") {
+    hipDrop = 58;
+    bobY = Math.sin(t * 2.4) * 3.5;
+    tilt = Math.sin(t * 2.4) * 0.04;
+    legL = { kneeX: -38, kneeY: 26, footX: -34, footY: 96, ang: 0.18 };
+    legR = { kneeX: 38, kneeY: 26, footX: 34, footY: 96, ang: -0.18 };
+    const gripWobble = Math.sin(t * 2.4) * 3;
+    armL = { elbX: -torsoW * 0.62, elbY: -torsoH * 0.8, handX: -torsoW * 0.56 + gripWobble, handY: -torsoH * 1.14 };
+    armR = { elbX: torsoW * 0.62, elbY: -torsoH * 0.8, handX: torsoW * 0.56 + gripWobble, handY: -torsoH * 1.14 };
+  } else if (action === "sit" || baseAction === "cry_sit") {
     hipDrop = 62;
-    bobY = action === "cry_sit" ? Math.sin(t * 5.6) * 4.5 : Math.sin(t * 1.8) * 2;
+    bobY = baseAction === "cry_sit" ? Math.sin(t * 5.6) * 4.5 : Math.sin(t * 1.8) * 2;
     legL = { kneeX: -36, kneeY: 20, footX: -38, footY: 82, ang: 0.25 };
     legR = { kneeX: 36, kneeY: 20, footX: 38, footY: 82, ang: -0.25 };
-    if (action === "cry_sit") {
+    if (baseAction === "cry_sit") {
       tilt = 0.08;
       armL = { elbX: -54, elbY: -44, handX: -20, handY: -4 };
       armR = { elbX: 54, elbY: -44, handX: 20, handY: -4 };
+    }
+    if (baseAction === "sit_wall_slump") {
+      hipDrop = 68;
+      tilt = 0.14 + Math.sin(t * 1.4) * 0.015;
+      legL = { kneeX: -34, kneeY: 34, footX: -40, footY: 100, ang: 0.15 };
+      legR = { kneeX: 34, kneeY: 34, footX: 40, footY: 100, ang: -0.15 };
+      armL = { elbX: -torsoW * 0.56, elbY: -torsoH * 0.2, handX: -torsoW * 0.52, handY: 34 };
+      armR = { elbX: torsoW * 0.56, elbY: -torsoH * 0.2, handX: torsoW * 0.52, handY: 34 };
     }
   } else if (action === "kneel") {
     hipDrop = 50;
     legL = { kneeX: -30, kneeY: 56, footX: -62, footY: 70, ang: -0.3 };
     legR = { kneeX: 34, kneeY: 26, footX: 36, footY: 82, ang: 0.1 };
+    if (baseAction === "cry_kneel_or_hunch") {
+      tilt = 0.28 + Math.sin(t * 5.2) * 0.03;
+      armL = { elbX: -torsoW * 0.55, elbY: -torsoH * 0.62, handX: -18, handY: -torsoH * 0.86 };
+      armR = { elbX: torsoW * 0.55, elbY: -torsoH * 0.62, handX: 18, handY: -torsoH * 0.86 };
+    }
+  } else if (baseAction === "lie_side_by_side") {
+    hipDrop = 6;
+    tilt = 1.28;
+    shiftX = 74;
+    legL = { kneeX: -22, kneeY: 58, footX: -28, footY: 120, ang: -0.08 };
+    legR = { kneeX: 20, kneeY: 68, footX: 26, footY: 124, ang: 0.08 };
+    armL = { elbX: -torsoW * 0.5, elbY: -torsoH * 0.45, handX: -torsoW * 0.42, handY: -torsoH * 0.2 };
+    armR = { elbX: torsoW * 0.55, elbY: -torsoH * 0.3, handX: torsoW * 0.7, handY: -torsoH * 0.22 };
+  } else if (baseAction === "hug_embrace") {
+    const sway = Math.sin(t * 1.8) * 3;
+    tilt = 0.1 + Math.sin(t * 1.8) * 0.018;
+    armL = { elbX: -torsoW * 0.45, elbY: -torsoH * 0.48, handX: torsoW * 0.5 + sway, handY: -torsoH * 0.34 };
+    armR = { elbX: torsoW * 0.45, elbY: -torsoH * 0.5, handX: -torsoW * 0.48 + sway, handY: -torsoH * 0.3 };
+  } else if (baseAction === "hand_hold") {
+    const reach = Math.sin(t * 2.1) * 4;
+    tilt = 0.03;
+    armR = { elbX: torsoW * 0.62, elbY: -torsoH * 0.36, handX: torsoW * 1.18 + reach, handY: -torsoH * 0.28 };
+    armL = { elbX: -torsoW * 0.6, elbY: -torsoH * 0.28, handX: -torsoW * 0.58, handY: 18 };
+  } else if (baseAction === "lean_comfort_or_kiss") {
+    tilt = 0.2 + Math.sin(t * 1.6) * 0.02;
+    const pat = Math.sin(t * 2.2) * 5;
+    armL = { elbX: torsoW * 0.35, elbY: -torsoH * 0.72, handX: torsoW * 0.82, handY: -torsoH * 0.76 + pat };
+    armR = { elbX: torsoW * 0.5, elbY: -torsoH * 0.32, handX: torsoW * 0.64, handY: -torsoH * 0.24 };
+  } else if (baseAction === "push_door_open") {
+    const push = Math.sin(t * 1.8) * 6;
+    tilt = 0.12;
+    armR = { elbX: torsoW * 0.64, elbY: -torsoH * 0.68, handX: torsoW * 0.98 + push, handY: -torsoH * 0.66 };
+    legR = { kneeX: 34, kneeY: 64, footX: 46, footY: 128, ang: 0.05 };
+  } else if (baseAction === "polish_prop") {
+    const rub = Math.sin(t * 7.5) * 10;
+    const rubY = Math.cos(t * 7.5) * 8;
+    tilt = 0.06;
+    armR = { elbX: torsoW * 0.56, elbY: -torsoH * 0.42, handX: torsoW * 0.44, handY: -torsoH * 0.36 };
+    armL = { elbX: -torsoW * 0.5, elbY: -torsoH * 0.44, handX: -torsoW * 0.04 + rub, handY: -torsoH * 0.38 + rubY };
+  } else if (baseAction === "open_prop") {
+    const tug = Math.sin(t * 4.2) * 4;
+    tilt = 0.04;
+    armR = { elbX: torsoW * 0.5, elbY: -torsoH * 0.46, handX: torsoW * 0.26 + tug, handY: -torsoH * 0.4 };
+    armL = { elbX: -torsoW * 0.5, elbY: -torsoH * 0.46, handX: -torsoW * 0.26 - tug, handY: -torsoH * 0.4 };
   } else if (action === "handover") {
     const pulse = Math.sin(t * 2.5) * 4;
     tilt = 0.08;
@@ -963,6 +1079,19 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   drawLimb(ctx, 24, 0, legR.kneeX, legR.kneeY, legR.footX, legR.footY, 24, 20, legColor, ink);
   drawBoot(ctx, legL.footX, legL.footY, legL.ang, look.boots, 1.0);
   drawBoot(ctx, legR.footX, legR.footY, legR.ang, look.boots, 1.0);
+
+  // Swing ropes pass through both gripping hands for a grounded seated contact pose.
+  if (baseAction === "sit_swing") {
+    ctx.strokeStyle = "#3b2c1d";
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    for (const rx of [-torsoW * 0.56, torsoW * 0.56]) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -torsoH * 1.14);
+      ctx.lineTo(rx + 6, -torsoH - headR * 2.1);
+      ctx.stroke();
+    }
+  }
 
   // 2) Flowing coat-tail / scarf tail behind torso
   if (look.scarfTail) {
@@ -1110,7 +1239,7 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   ctx.fill();
   ctx.stroke();
 
-  drawFace(ctx, expr, blink, talking, look, t);
+  drawFace(ctx, expr, blink, talking, look, t, mouthAmp);
   drawHatAndHairFront(ctx, look, headR, t);
   ctx.restore();
 
@@ -1196,7 +1325,8 @@ export class CharacterRig {
 
     // Quantize to ~30fps key to avoid redundant redraws on paused frames
     const qT = Math.round(pose.t * 30) / 30;
-    const key = `${this.look.name}|${pose.action}|${pose.expr}|${pose.prop}|${pose.facing}|${pose.talking}|${qT}`;
+    const ampQ = Math.round((pose.mouthAmp || 0) * 8);
+    const key = `${this.look.name}|${pose.action}|${pose.expr}|${pose.prop}|${pose.facing}|${pose.talking}|${ampQ}|${qT}`;
     if (key !== this.lastKey) {
       drawCharacter(this.ctx, this.look, { ...pose, t: qT, blinkPhase: this.blinkPhase });
       this.texture.needsUpdate = true;

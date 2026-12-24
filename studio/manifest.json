@@ -1,0 +1,305 @@
+{
+  "schema_version": 2,
+  "worlds": [
+    "bridge_town",
+    "forest_trail",
+    "cozy_room",
+    "harbor_street"
+  ],
+  "lights": [
+    "morning",
+    "day",
+    "golden",
+    "dusk",
+    "storm",
+    "snowy",
+    "sunrise"
+  ],
+  "weathers": [
+    "clear",
+    "rain",
+    "fog",
+    "snow",
+    "petals",
+    "leaves"
+  ],
+  "moods": [
+    "warm",
+    "gentle",
+    "sad",
+    "joy",
+    "tense",
+    "climax",
+    "hope"
+  ],
+  "who": [
+    "duo",
+    "hero",
+    "partner",
+    "third",
+    "crowd",
+    "hero_third",
+    "partner_third"
+  ],
+  "actors": [
+    "hero",
+    "partner",
+    "third"
+  ],
+  "scenes": {
+    "bridge_town": [
+      "bridge_wide",
+      "duo_bridge",
+      "hero_cu",
+      "partner_cu",
+      "town_window",
+      "partner_alone",
+      "swing_park",
+      "bridge_run",
+      "climax_moment",
+      "tower_balcony",
+      "river_view",
+      "town_square",
+      "sunrise_wide"
+    ],
+    "forest_trail": [
+      "forest_wide",
+      "forest_walk",
+      "forest_pond",
+      "forest_log",
+      "forest_cu"
+    ],
+    "cozy_room": [
+      "room_wide",
+      "hearth_side",
+      "table_tea",
+      "room_window",
+      "room_cu"
+    ],
+    "harbor_street": [
+      "harbor_wide",
+      "harbor_walk",
+      "pier_boat",
+      "lighthouse_view",
+      "harbor_cu"
+    ]
+  },
+  "actions": [
+    "idle",
+    "walk",
+    "run",
+    "run_urgent",
+    "wave",
+    "sit",
+    "sit_chair_or_bench",
+    "sit_swing",
+    "sit_wall_slump",
+    "lie_side_by_side",
+    "hug_embrace",
+    "hand_hold",
+    "lean_comfort_or_kiss",
+    "push_door_open",
+    "walk_stairs",
+    "handover",
+    "handover_prop",
+    "hold_up",
+    "shiver",
+    "cry_sit",
+    "cry_kneel_or_hunch",
+    "cheer",
+    "look_back",
+    "kneel",
+    "polish_prop",
+    "open_prop"
+  ],
+  "expressions": [
+    "neutral",
+    "stern",
+    "angry",
+    "smirk",
+    "grin",
+    "laugh",
+    "nervous",
+    "shock",
+    "relief",
+    "smile",
+    "smile_closed",
+    "sad",
+    "cry",
+    "crying_stream",
+    "soft_smile",
+    "shy",
+    "determined"
+  ],
+  "props": [
+    "letter",
+    "umbrella",
+    "flower",
+    "teacup",
+    "bell",
+    "key",
+    "book",
+    "paper_boat",
+    "gift_box",
+    "lantern",
+    "broom",
+    "basket",
+    "bread",
+    "snowball",
+    "pinecone",
+    "blanket",
+    "spare_lamp"
+  ],
+  "sfx": [
+    "lantern_chime",
+    "bell_toll",
+    "paper_boat",
+    "swing",
+    "heartbeat",
+    "shatter",
+    "birds",
+    "thunder",
+    "door_creak",
+    "door_knock",
+    "teacup_clink",
+    "hearth_crackle",
+    "waves",
+    "forest_leaves",
+    "footsteps_wood",
+    "footsteps_snow",
+    "footsteps_stone",
+    "whoosh",
+    "sparkle",
+    "wind_gust",
+    "thud",
+    "chime",
+    "rain"
+  ],
+  "shot_presets": [
+    "establishing_wide",
+    "tracking_motion",
+    "macro_prop_insert",
+    "emotional_closeup",
+    "two_shot_height_contrast",
+    "over_shoulder",
+    "door_threshold_reveal",
+    "low_angle_sky",
+    "high_angle_sunrise_pullback"
+  ],
+  "arc_beats": [
+    {
+      "id": 1,
+      "name": "ordinary_ritual",
+      "beats": [
+        1,
+        2,
+        3
+      ],
+      "time": "morning"
+    },
+    {
+      "id": 2,
+      "name": "bond_and_joy",
+      "beats": [
+        4,
+        5,
+        6
+      ],
+      "time": "day"
+    },
+    {
+      "id": 3,
+      "name": "friction_or_mistake",
+      "beats": [
+        7,
+        8,
+        9
+      ],
+      "time": "golden"
+    },
+    {
+      "id": 4,
+      "name": "hurt_and_alone",
+      "beats": [
+        10,
+        11,
+        12
+      ],
+      "time": "dusk"
+    },
+    {
+      "id": 5,
+      "name": "warm_memory",
+      "beats": [
+        13,
+        14,
+        15
+      ],
+      "time": "dusk"
+    },
+    {
+      "id": 6,
+      "name": "storm_and_brave_act",
+      "beats": [
+        16,
+        17,
+        18,
+        19
+      ],
+      "time": "storm"
+    },
+    {
+      "id": 7,
+      "name": "resolution_sunrise",
+      "beats": [
+        20,
+        21,
+        22
+      ],
+      "time": "sunrise"
+    }
+  ],
+  "time_of_day_rank": {
+    "morning": 0.12,
+    "snowy": 0.2,
+    "day": 0.3,
+    "golden": 0.52,
+    "dusk": 0.68,
+    "storm": 0.74,
+    "sunrise": 1.0
+  },
+  "voices": {
+    "narrator": {
+      "edge": "en-US-BrianNeural",
+      "edge_fallbacks": [
+        "en-US-GuyNeural"
+      ],
+      "kokoro": "am_michael"
+    },
+    "hero": {
+      "edge": "en-US-BrianNeural",
+      "edge_fallbacks": [
+        "en-US-GuyNeural"
+      ],
+      "kokoro": "am_michael"
+    },
+    "partner": {
+      "edge_male": "en-US-EricNeural",
+      "edge_female": "en-US-AriaNeural",
+      "edge_fallbacks": [
+        "en-US-GuyNeural"
+      ],
+      "kokoro_male": "am_adam",
+      "kokoro_female": "af_heart"
+    },
+    "third": {
+      "edge_male": "en-US-RogerNeural",
+      "edge_female": "en-US-JennyNeural",
+      "edge_fallbacks": [
+        "en-US-GuyNeural"
+      ],
+      "kokoro_male": "am_adam",
+      "kokoro_female": "af_bella"
+    }
+  }
+}

@@ -173,7 +173,7 @@ export interface EnvRig {
   hemiLight: THREE.HemisphereLight;
   rimLight: THREE.DirectionalLight;
   cloudsGroup: THREE.Group;
-  cloudMats: THREE.MeshLambertMaterial[];
+  cloudMats: THREE.SpriteMaterial[];
   sunbeams: THREE.Mesh[];
   fog: THREE.FogExp2;
   applyPreset: (lightId: LightId, weather: WeatherId, t: number, flashBoost?: number) => void;
@@ -250,40 +250,36 @@ export function createEnvironment(scene: THREE.Scene, tex: TextureLibrary): EnvR
   rimLight.position.set(-18, 12, -20);
   scene.add(rimLight);
 
-  // Soft layered painted clouds drifting across sky
+  // Soft FBM-textured cloud sprite layers drifting across sky (no overlapping oval spheres).
   const cloudsGroup = new THREE.Group();
-  const cloudMats: THREE.MeshLambertMaterial[] = [];
+  const cloudMats: THREE.SpriteMaterial[] = [];
   const rng = mulberry32(4242);
-  for (let i = 0; i < 16; i++) {
-    const cg = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({
+  for (let i = 0; i < 22; i++) {
+    const mat = new THREE.SpriteMaterial({
+      map: tex.cloudTex,
       color: 0xffffff,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.82,
       depthWrite: false,
+      fog: false,
     });
     cloudMats.push(mat);
-    const puffs = 3 + Math.floor(rng() * 3);
-    for (let p = 0; p < puffs; p++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(2.8 + rng() * 2.4, 12, 10), mat);
-      m.position.set((p - puffs / 2) * 3.1, (rng() - 0.5) * 1.1, (rng() - 0.5) * 1.8);
-      m.scale.set(1.4, 0.55 + rng() * 0.25, 0.85);
-      cg.add(m);
-    }
-    const ang = (i / 16) * Math.PI * 2 + rng() * 0.25;
-    const rad = 48 + rng() * 36;
-    cg.position.set(Math.cos(ang) * rad, 22 + rng() * 14, Math.sin(ang) * rad);
-    cg.userData.baseX = cg.position.x;
-    cg.userData.baseZ = cg.position.z;
-    cg.userData.speed = 0.35 + rng() * 0.4;
-    cg.userData.phase = rng() * 100;
-    cloudsGroup.add(cg);
+    const sp = new THREE.Sprite(mat);
+    const ang = (i / 22) * Math.PI * 2 + rng() * 0.32;
+    const rad = 62 + rng() * 38;
+    const w = 34 + rng() * 26;
+    sp.position.set(Math.cos(ang) * rad, 18 + rng() * 24, Math.sin(ang) * rad);
+    sp.scale.set(w, w * (0.34 + rng() * 0.12), 1);
+    sp.userData.baseX = sp.position.x;
+    sp.userData.speed = 0.25 + rng() * 0.4;
+    sp.userData.phase = rng() * 100;
+    cloudsGroup.add(sp);
   }
   scene.add(cloudsGroup);
 
-  // Volumetric sunbeam cones (used warmly in sunrise, golden, morning, forest_trail)
+  // Soft volumetric light shafts (gobo-gradient cards, no hard triangle cones).
   const sunbeams: THREE.Mesh[] = [];
-  const beamGeo = new THREE.ConeGeometry(4.6, 26, 16, 1, true);
+  const beamGeo = new THREE.PlaneGeometry(5.6, 26);
   for (let i = 0; i < 3; i++) {
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffe4aa,
@@ -292,11 +288,11 @@ export function createEnvironment(scene: THREE.Scene, tex: TextureLibrary): EnvR
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
-      map: tex.softGlow,
+      map: tex.beamTex,
     });
     const bm = new THREE.Mesh(beamGeo, mat);
     bm.position.set(-4 + i * 4.5, 9, -6 - i * 4);
-    bm.rotation.set(0.32, 0.15 * i, -0.35);
+    bm.rotation.set(0.22, 0.75, -0.42);
     bm.visible = false;
     scene.add(bm);
     sunbeams.push(bm);
@@ -343,7 +339,7 @@ export function createEnvironment(scene: THREE.Scene, tex: TextureLibrary): EnvR
 
       for (const cm of cloudMats) {
         cm.color.setHex(p.cloudTint);
-        cm.opacity = weather === "fog" ? 0.42 : lightId === "storm" ? 0.88 : 0.72;
+        cm.opacity = weather === "fog" ? 0.34 : lightId === "storm" ? 0.9 : lightId === "dusk" ? 0.62 : 0.78;
       }
 
       for (let i = 0; i < sunbeams.length; i++) {

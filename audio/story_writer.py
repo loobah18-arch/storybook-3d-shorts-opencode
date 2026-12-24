@@ -26,38 +26,43 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VALID_WORLDS = ("bridge_town", "forest_trail", "cozy_room", "harbor_street")
-VALID_LIGHTS = ("morning", "day", "golden", "dusk", "storm", "snowy", "sunrise")
-VALID_WEATHERS = ("clear", "rain", "fog", "snow", "petals", "leaves")
-VALID_SCENES = (
-    "bridge_wide", "duo_bridge", "hero_cu", "partner_cu", "town_window",
-    "partner_alone", "swing_park", "bridge_run", "climax_moment", "tower_balcony",
-    "river_view", "town_square", "sunrise_wide",
-    "forest_wide", "forest_walk", "forest_pond", "forest_log", "forest_cu",
-    "room_wide", "hearth_side", "table_tea", "room_window", "room_cu",
-    "harbor_wide", "harbor_walk", "pier_boat", "lighthouse_view", "harbor_cu",
-)
-VALID_WHO = ("duo", "hero", "partner", "third", "crowd", "hero_third", "partner_third")
-VALID_ACTORS = ("hero", "partner", "third")
-VALID_ACTIONS = (
-    "idle", "walk", "run", "wave", "sit", "kneel",
-    "handover", "hold_up", "shiver", "cry_sit", "cheer", "look_back",
-)
-VALID_EXPRS = (
-    "neutral", "stern", "angry", "smirk", "grin", "laugh", "nervous", "shock",
-    "relief", "smile", "smile_closed", "sad", "cry", "soft_smile", "shy", "determined",
-)
-VALID_PROPS = (
-    None, "letter", "umbrella", "flower", "teacup", "bell", "key", "book",
-    "paper_boat", "gift_box", "lantern", "broom", "basket", "bread", "snowball",
-)
-VALID_MOODS = ("warm", "gentle", "sad", "joy", "tense", "climax", "hope")
-VALID_SFX = (
-    None, "lantern_chime", "bell_toll", "paper_boat", "swing", "heartbeat",
-    "shatter", "birds", "thunder", "door_creak", "teacup_clink", "hearth_crackle",
-    "waves", "forest_leaves", "footsteps_wood", "footsteps_snow", "footsteps_stone",
-    "whoosh", "sparkle",
-)
+_MANIFEST_PATH = Path(__file__).resolve().parent.parent / "studio" / "manifest.json"
+MANIFEST = json.loads(_MANIFEST_PATH.read_text(encoding="utf-8"))
+VALID_WORLDS = tuple(MANIFEST["worlds"])
+VALID_LIGHTS = tuple(MANIFEST["lights"])
+VALID_WEATHERS = tuple(MANIFEST["weathers"])
+VALID_SCENES = tuple(sc for scenes in MANIFEST["scenes"].values() for sc in scenes)
+VALID_WHO = tuple(MANIFEST["who"])
+VALID_ACTORS = tuple(MANIFEST["actors"])
+VALID_ACTIONS = tuple(MANIFEST["actions"])
+VALID_EXPRS = tuple(MANIFEST["expressions"])
+VALID_PROPS = (None, *MANIFEST["props"])
+VALID_MOODS = tuple(MANIFEST["moods"])
+VALID_SFX = (None, *MANIFEST["sfx"])
+VALID_PRESETS = tuple(MANIFEST["shot_presets"])
+VALID_SPEAKERS = ("narrator", "hero", "partner", "third")
+ARC_BEATS = MANIFEST["arc_beats"]
+TIME_RANK = MANIFEST["time_of_day_rank"]
+SCENE_WORLD = {sc: w for w, scenes in MANIFEST["scenes"].items() for sc in scenes}
+
+
+def scene_arc_beat(idx: int, n: int) -> dict:
+    """Map a beat index onto the 7-beat arc (first beat -> 1, last -> 7)."""
+    pos = 1 + (idx * 21 // max(1, n - 1)) if n > 1 else 1
+    for arc in ARC_BEATS:
+        lo, hi = arc["beats"][0], arc["beats"][-1]
+        if lo <= pos <= hi:
+            return arc
+    return ARC_BEATS[-1]
+
+
+def _quote_spans(text: str) -> list[tuple[int, int, str]]:
+    out = []
+    for m in re.finditer(r'"([^"]{1,300})"|“([^”]{1,300})”', text):
+        q = m.group(1) if m.group(1) is not None else m.group(2)
+        out.append((m.start(), m.end(), q or ""))
+    return out
+
 
 FEMALE_HATS = ("hair", "bun", "braids", "bob", "beret", "knit_hat", "bonnet")
 MALE_HATS = ("hair", "cap", "flatcap", "knit_hat", "beret", "tophat")
@@ -346,10 +351,14 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "(3 DISTINCT simple human first names like Owen, Mara, Toby — never role labels like CuriousKid or WarmNeighbor)\n"
         "HeroName is the narrator ('I'). NEVER write 'my friend <HeroName>' or refer to <HeroName> in third person. "
         "PartnerName and ThirdName are other named people; the narrator still says what I saw, said, felt and did.\n"
-        "Then blank line, then EXACTLY 22 numbered spoken beats (17-25 words each, 2-3 short natural sentences per beat):\n"
-        "1. ...\n...\n22. <simple warm first-person ending that naturally includes 'you'>\n\n"
+        "Then blank line, then EXACTLY 22 numbered spoken beats (17-25 words each, 2-3 short natural sentences per beat), following this 7-beat arc:\n"
+        "1-3 ordinary daily ritual (morning) | 4-6 bond & small joy (day) | 7-9 friction/mistake (golden hour) | 10-12 hurt & alone (dusk) | "
+        "13-15 warm memory (dusk) | 16-19 storm & brave act (storm) | 20-22 resolution (sunrise).\n"
+        "1. ...\n...\n22. <quiet warm first-person ending in the sunrise; never address the viewer as 'you'>\n\n"
         "FIRST PERSON + HUMAN VOICE (critical):\n"
         "- EVERY beat must be first person and contain an 'I/me/my/we/us/our' moment. At least 14 beats must have 'I' or 'we' doing the action — never a beat that only describes other people or scenery.\n"
+        "- POV LOCK: stay strictly in first-person past tense. NEVER say 'you', 'your' or 'yourself' in narration (only inside quoted dialogue if needed). Never end by addressing the viewer.\n"
+        "- DIALOGUE: quote speech with double quotes and attribute it by name (e.g. \"Mara said, 'Sit with me.'\"). Keep each beat filmable in one camera setup.\n"
         "- Tell it mostly in past tense, like a memory you're recounting. Use contractions, varied sentence lengths, small specific human details, and real spoken dialogue when someone talks.\n"
         "- Show it, don't label or summarize it. BAD: 'I introduce myself to Mara at the cozy room, a warm hearth crackling beside my teacup.' BAD: 'She tells me her quirk: she carries a small brass bell.' "
         "GOOD: 'I finally told Mara my name by the hearth, and she laughed because she'd already guessed it from my muddy boots.' "
@@ -362,7 +371,8 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "3) Cozy room: warm fireplace hearth, checkered tea table, arched window looking at weather, armchair\n"
         "4) Harbor street: wet cobble waterfront lane, wooden pier, bobbing rowboat, calm sea bay, lighthouse\n"
         "Weather: clear, rain, fog, snow, flower petals, falling autumn leaves.\n"
-        "Props: lantern, umbrella, letter, flower, teacup, bell, key, book, paper boat, gift box, broom, basket, bread, snowball.\n"
+        "Props: letter, umbrella, flower, teacup, bell, key, book, paper_boat, gift_box, lantern, broom, basket, bread, snowball, pinecone, blanket, spare_lamp.\n"
+        "Avoid numerals/digits in narration (spell numbers as words).\n"
         "FORBIDDEN: hospital, doctor, classroom, car, truck, bus, train, plane, phone, laptop, office, mall, timer.\n"
         "FILMABLE BEATS (critical): each numbered beat must be ONE concrete moment in ONE of our 4 worlds, naming the place or continuing in the current place, with a clear character doing a visible action and using only listed props. Do NOT mention a place or weather only as a simile (bad: 'like a lighthouse', 'like sunrise over the harbor'); do NOT use abstract ideas or places we cannot film in one scene.\n"
         "STYLE: Short natural American English. Contractions welcome. Real heart, small jokes, specific little details. Zero poetic purple prose. "
@@ -383,7 +393,7 @@ How the memories flow (guide, not literal instructions):
 - Beats 9-11 (golden/dusk): I get stubborn and mess up; I sit alone with how much it hurt.
 - Beats 12-14 (golden): One warm, funny memory together (park swing, forest log, or pier boat).
 - Beats 15-17 ({pref_weather}/storm): I'm scared I've lost them; I run across the bridge or harbor to make it right.
-- Beats 18-22 (climax -> sunrise): One quiet brave act using {prop_key}, a peaceful moment together, warm sunrise ending that speaks straight to 'you' in a simple first-person line."""
+- Beats 18-22 (climax -> sunrise): One quiet brave act using {prop_key}, a peaceful moment together, and a warm sunrise ending told in first person — the sunrise ending ALWAYS happens outdoors, never address the viewer as 'you'."""
     return system, user
 
 
@@ -502,6 +512,12 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     for pat in PROMPT_PATTERNS:
         if re.search(pat, joined):
             return False, f"Outline/prompt language in narration: {pat}"
+    # POV lock: second-person address is forbidden in narration outside quoted dialogue.
+    narration_only = re.sub(r'"[^"]*"|“[^”]*”', " ", joined)
+    if re.search(r"\d", narration_only):
+        return False, "Numerals are not allowed in narration (spell numbers as words)"
+    if re.search(r"\b(?:you|your|yours|yourself|yourselves)\b", narration_only, re.I):
+        return False, "POV lock: narration addresses the viewer as 'you' (keep first person)"
     return True, ""
 
 
@@ -515,24 +531,31 @@ Main prop={prop_key}. Signature weather={pref_weather}.
 Beats:
 {numbered}
 
-Allowed values ONLY:
-- light: morning | day | golden | dusk | storm | snowy | sunrise (LAST beat MUST be sunrise)
+Allowed values ONLY (closed manifest):
+- beat: 1..7 (7-beat arc; acts follow beats 1-3, 4-6, 7-9, 10-12, 13-15, 16-19, 20-22)
+- light: morning | day | golden | dusk | storm | snowy | sunrise (chronological: morning -> day -> golden -> dusk -> storm -> sunrise; LAST beat MUST be sunrise)
 - weather: clear | rain | fog | snow | petals | leaves
-- scene:
+- scene (must match its world):
   bridge_town: bridge_wide | duo_bridge | hero_cu | partner_cu | town_window | partner_alone | swing_park | bridge_run | climax_moment | tower_balcony | river_view | town_square | sunrise_wide
   forest_trail: forest_wide | forest_walk | forest_pond | forest_log | forest_cu
   cozy_room: room_wide | hearth_side | table_tea | room_window | room_cu
   harbor_street: harbor_wide | harbor_walk | pier_boat | lighthouse_view | harbor_cu
 - who: duo | hero | partner | third | crowd | hero_third | partner_third
 - actor: hero | partner | third (who performs the beat's main action)
-- hero_action / partner_action / third_action: idle | walk | run | wave | sit | kneel | handover | hold_up | shiver | cry_sit | cheer | look_back
-- hero_prop / partner_prop / third_prop: null | letter | umbrella | flower | teacup | bell | key | book | paper_boat | gift_box | lantern | broom | basket | bread | snowball
-- hero_expr / partner_expr / third_expr: neutral | stern | angry | smirk | grin | laugh | nervous | shock | relief | smile | smile_closed | sad | cry | soft_smile | shy | determined
+- hero_action / partner_action / third_action: idle | walk | run | run_urgent | wave | sit | sit_chair_or_bench | sit_swing | sit_wall_slump | lie_side_by_side | hug_embrace | hand_hold | lean_comfort_or_kiss | push_door_open | walk_stairs | handover | handover_prop | hold_up | shiver | cry_sit | cry_kneel_or_hunch | cheer | look_back | kneel | polish_prop | open_prop
+- hero_prop / partner_prop / third_prop: null | letter | umbrella | flower | teacup | bell | key | book | paper_boat | gift_box | lantern | broom | basket | bread | snowball | pinecone | blanket | spare_lamp
+- hero_expr / partner_expr / third_expr: neutral | stern | angry | smirk | grin | laugh | nervous | shock | relief | smile | smile_closed | sad | cry | crying_stream | soft_smile | shy | determined
 - mood: warm | gentle | sad | joy | tense | climax | hope
-- sfx: null | lantern_chime | bell_toll | paper_boat | swing | heartbeat | birds | thunder | door_creak | teacup_clink | hearth_crackle | waves | forest_leaves | footsteps_wood | footsteps_snow | footsteps_stone | whoosh | sparkle
+- sfx: null | lantern_chime | bell_toll | paper_boat | swing | heartbeat | shatter | birds | thunder | door_creak | door_knock | teacup_clink | hearth_crackle | waves | forest_leaves | footsteps_wood | footsteps_snow | footsteps_stone | whoosh | sparkle | wind_gust | thud | chime | rain
+- shot_preset: establishing_wide | tracking_motion | macro_prop_insert | emotional_closeup | two_shot_height_contrast | over_shoulder | door_threshold_reveal | low_angle_sky | high_angle_sunrise_pullback
+- speaker: narrator | hero | partner | third (who speaks this line; use partner/third for their quoted dialogue, narrator otherwise)
+- pauseAfterMs: integer 250..700 (dramatic pause after this beat)
+- diegetic: null | {"kind":"counter","value":1,"label":"lanterns"}
+Pick actions the rig truly performs (sit_swing on the park swing, sit_chair_or_bench at table/hearth/log, hug_embrace, hand_hold, lean_comfort_or_kiss,
+push_door_open, walk_stairs, handover_prop when handing a prop over, polish_prop, open_prop, cry_kneel_or_hunch).
 
 Return ONLY JSON:
-{{"shots":[{{"i":1,"act":1,"light":"morning","weather":"clear","scene":"bridge_wide","who":"duo","actor":"hero","hero_action":"idle","partner_action":"wave","third_action":"idle","hero_prop":null,"partner_prop":null,"third_prop":null,"hero_expr":"soft_smile","partner_expr":"smile","third_expr":"soft_smile","mood":"warm","sfx":null}}]}}"""
+{{"shots":[{{"i":1,"beat":1,"act":1,"light":"morning","weather":"clear","scene":"bridge_wide","who":"duo","actor":"hero","hero_action":"idle","partner_action":"wave","third_action":"idle","hero_prop":null,"partner_prop":null,"third_prop":null,"hero_expr":"soft_smile","partner_expr":"smile","third_expr":"soft_smile","mood":"warm","sfx":null,"shot_preset":"establishing_wide","speaker":"narrator","pauseAfterMs":420,"diegetic":null}}]}}"""
     return system, user
 
 
@@ -551,6 +574,9 @@ PROP_KEYWORDS = [
     ("basket", r"\bbaskets?\b"),
     ("bread", r"\b(bread|loaf|loaves|crust|crusts|buns?|slices?)\b"),
     ("snowball", r"\bsnowballs?\b"),
+    ("pinecone", r"\bpinecones?\b"),
+    ("blanket", r"\b(blankets?|quilt)\b"),
+    ("spare_lamp", r"\b(spare lamp|oil lamp)\b"),
 ]
 
 HERO_PRO = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|me|my|mine|myself)\b", re.I)
@@ -603,10 +629,20 @@ PROP_OFFER_RE = re.compile(
 )
 
 ACTION_RULES = [
+    ("push_door_open", r"\b(push(?:ed|ing|es)? (?:the |a )?door|pushed it open|opened the door|shov(?:ed|ing) (?:the |a )?door)\b"),
+    ("cry_kneel_or_hunch", r"\b(knelt|kneeling|hunch(?:ed|ing)|doubled over|bent over (?:crying|sobbing))\b"),
     ("cry_sit", r"\b(cry|cried|crying|sobbing|tears|weeping)\b"),
+    ("handover_prop", r"\b(handed (?:over|back)|passed (?:over|back)|gave back|hand(?:s|ed|ing)? (?:the )?(?:letter|key|bell|book|lantern|gift|box|bread|teacup|flower|boat|parcel|umbrella) (?:to|over to|back to))\b"),
     ("handover", r"\b(hand(?:s|ed|ing)?\b|hands?\s+(?:me|him|her|us|them|over|out|back)\b|hand(?:s|ed|ing)?\s+(?:the\s+)?(?:kid|child|boy|girl|neighbor|friend|[A-Z][a-z]+)\b|offers?|offered|offering|passed|passing|extended|"
                  r"held out|reach(?:ed|ing) out|slipped .{0,30}? (?:toward|to|into))\b|"
                  r"\bgave\b[^.!?]{0,30}\b(?:bread|loaf|crust|letter|flower|teacup|mug|bell|key|book|paper boat|gift|parcel|lantern|basket|umbrella|it|half|that|this)\b"),
+    ("hug_embrace", r"\b(hugged (?:him|her|them|me|each other|tight|close)|embraced|wrapped (?:his|her|my|their) arms around|held (?:him|her|them) close)\b"),
+    ("hand_hold", r"\b(held hands|held (?:her|his|my|their) hand|took (?:her|his|my) hand|hand in hand|hands? (?:locked|intertwined)|reached for (?:her|his|my) hand)\b"),
+    ("lean_comfort_or_kiss", r"\b(leaned (?:her|his|my|their) head|leaned on|leaning on|rested (?:her|his|my|their) head|kissed|kiss on)\b"),
+    ("lie_side_by_side", r"\b(lay (?:beside|next to|on the)|lying (?:beside|next to|on)|lain beside|stretched out beside)\b"),
+    ("walk_stairs", r"\b(stairs?|staircase|climbed the steps)\b"),
+    ("polish_prop", r"\b(polish(?:ed|ing)?|wiped (?:it|the)|rubbed (?:it|the)|shined (?:it|the)|buff(?:ed|ing))\b"),
+    ("open_prop", r"\b(opened (?:the )?(?:lid|box|gift|parcel|envelope|letter|book|door)|unwrapped|untied (?:the )?(?:ribbon|string)|lifted the lid)\b"),
     ("kneel", r"\b(knelt|kneeling|bent down|scooping|scooped|picked up|bending down)\b"),
     ("shiver", r"\b(shiver(?:ed|ing|s)?|shaking|shook|shakes?|trembl\w*)\b"),
     ("run", r"\b(run(?:s|ning)?|ran|rush(?:ed|ing)?|raced|sprint(?:ed|ing)?|dash(?:ed|ing)?|hurried|bolted|stormed (?:home|off|away)|burst(?:s|ing)? (?:onto|into|out))\b"),
@@ -1067,6 +1103,10 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
     prev_actor, prev_who, prev_scene = "hero", "duo", ""
     prev_had_loc = False
     prev_rooted = False
+    prev_light = "morning"
+    prev_rank = -1.0
+    last_exterior_world = "bridge_town"
+    prop_counts: dict[str, int] = {}
     last_props: dict[str, str] = {}
 
     for i, s in enumerate(segs):
@@ -1119,12 +1159,39 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
             scene, action, world = "bridge_run", "run", "bridge_town"
         if world == "bridge_town" and action == "run" and actor == "hero" and re.search(r"\bbridge\b", txt):
             scene = "bridge_run"
-        s["world"], s["scene"] = world, scene
+        # Contact-pose refinement based on the location the beat actually happens in.
+        if action == "sit":
+            if scene == "swing_park":
+                action = "sit_swing"
+            elif re.search(r"\b(wall|slumped|slump|doorstep|porch|kerb|curb)\b", txt):
+                action = "sit_wall_slump"
+            elif scene in ("hearth_side", "table_tea", "room_wide", "forest_log") or re.search(r"\b(bench|chair|armchair|couch|sofa|log)\b", txt):
+                action = "sit_chair_or_bench"
+        if action == "cheer" and scene == "swing_park":
+            action = "sit_swing"
+
+        # Sunrise / open sky / open water beats can never be staged inside the cozy room.
+        if world == "cozy_room" and (
+            _time_word(txt, r"\b(dawn|daybreak|first light|sunrise)\b")
+            or re.search(r"\b(open sky|clear sky|sky above|over the water|across the water|across the bay|over the river|above the river)\b", txt)
+        ):
+            world = last_exterior_world
+            if world == "harbor_street":
+                scene = "harbor_wide"
+            elif world == "forest_trail":
+                scene = "forest_wide"
+            else:
+                scene = "sunrise_wide"
+            s["world"], s["scene"] = world, scene
+        else:
+            s["world"], s["scene"] = world, scene
         cur_world = world
+        if world != "cozy_room":
+            last_exterior_world = world
 
         # Light: trust explicit narration cues, otherwise keep the director's time-of-day arc
         light = s.get("light") if s.get("light") in VALID_LIGHTS else "day"
-        if _time_word(txt, r"\bmorning\b"):
+        if _time_word(txt, r"\bmorning\b") and not re.search(r"\b(?:every|each)\s+(?:\w+\s+){0,2}morning\b", txt):
             light = "morning"
         if _time_word(txt, r"\b(?:dusk|evening|twilight|sunset)\b"):
             light = "dusk"
@@ -1168,7 +1235,7 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
             weather = "clear"
             if light == "storm":
                 light = "golden"
-        if weather == "snow" and light in ("morning", "day"):
+        if weather == "snow" and light in ("morning", "day") and prev_rank <= TIME_RANK["day"]:
             light = "snowy"
         if re.search(r"\b(thunder|lightning)\b", txt):
             light = "storm"
@@ -1188,8 +1255,20 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
         explicit_wx = snow_hit or rain_hit or bool(re.search(r"\b(fog|foggy|mist|misty)\b", txt))
         if light == "sunrise" and weather in ("rain", "snow", "fog") and not explicit_wx:
             weather = "clear"
+        # Chronological time-of-day guard: never flip back to an earlier time without a flashback prompt.
+        explicit_dawn = _time_word(txt, r"\b(dawn|daybreak|first light)\b") or _time_word(txt, r"\bsunrise\b")
+        if light == "sunrise" and not explicit_dawn and i < n - 1:
+            light = "golden"
+        if light == "sunrise" and i < n - 3:
+            light = prev_light if prev_rank > TIME_RANK.get("golden", 0.5) else "golden"
+        rank = TIME_RANK.get(light, 0.3)
+        if prev_rank >= 0 and rank < prev_rank - 1e-9:
+            light = prev_light
+            rank = TIME_RANK.get(light, prev_rank)
+        prev_light, prev_rank = light, rank
         cur_weather = weather
         s["light"], s["weather"] = light, weather
+        s["time_of_day"] = "morning" if light == "snowy" else light
 
         # Props: only what a visible character is actually holding/using in this beat
         props = _find_props(clean, prose, cast, actor, recent_before, main_prop)
@@ -1215,20 +1294,64 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
         actions = {"hero": "idle", "partner": "idle", "third": "idle"}
         actions[actor] = action
         if scene == "swing_park":
-            if actions[actor] == "idle":
-                actions[actor] = "cheer"
-            if actions[actor] == "cheer":
-                for role in visible_roles:
-                    if actions[role] == "idle":
-                        actions[role] = "cheer"
+            if actions[actor] in ("idle", "cheer", "sit"):
+                actions[actor] = "sit_swing"
+            for role in visible_roles:
+                if role != actor and actions[role] in ("sit", "sit_swing"):
+                    actions[role] = "idle"
         if scene == "forest_log" and actions[actor] == "idle":
-            actions[actor] = "sit"
+            actions[actor] = "sit_chair_or_bench"
+        if scene in ("hearth_side", "table_tea") and actions[actor] in ("sit", "idle") and action in ("sit", "sit_chair_or_bench"):
+            actions[actor] = "sit_chair_or_bench"
 
         s["who"], s["actor"] = who, actor
         s["hero_action"], s["partner_action"], s["third_action"] = actions["hero"], actions["partner"], actions["third"]
+
+        # Strict held-prop ownership transfer on handover beats.
+        if action in ("handover", "handover_prop") and props:
+            receivers = [r for r in visible_roles if r != actor]
+            if receivers:
+                recv = receivers[0]
+                held_by_actor = props.get(actor)
+                if held_by_actor and not props.get(recv):
+                    props.pop(actor, None)
+                    props[recv] = held_by_actor
+                    s["prop_transfer"] = {"prop": held_by_actor, "from": actor, "to": recv}
+                else:
+                    # Receiver already holds the handed item: record the ownership hand-off.
+                    handed = props.get(recv) or held_by_actor
+                    if handed:
+                        s["prop_transfer"] = {"prop": handed, "from": actor, "to": recv}
         s["hero_prop"] = props.get("hero")
         s["partner_prop"] = props.get("partner")
         s["third_prop"] = props.get("third")
+        for role in ("hero", "partner", "third"):
+            if props.get(role):
+                prop_counts[props[role]] = prop_counts.get(props[role], 0) + 1
+
+        # Tagged multi-voice speaker for this beat (director tag only honored for quoted dialogue).
+        direct_speaker = s.get("speaker") if s.get("speaker") in VALID_SPEAKERS else None
+        if direct_speaker in ("hero", "partner", "third") and not _quote_spans(original):
+            direct_speaker = None
+        s["speaker"] = direct_speaker or _detect_speaker(original, actor, prose, prev_actor)
+
+        # Optional diegetic state/counter prop (defaults to a running count of the visible primary prop).
+        dieg = s.get("diegetic")
+        valid_kinds = ("lantern_lit", "box_open", "note_found", "counter")
+        if not (isinstance(dieg, dict) and dieg.get("kind") in valid_kinds and isinstance(dieg.get("value"), (int, float))):
+            dieg = None
+            visible_props = [p for p in props.values() if p]
+            if visible_props:
+                primary = visible_props[0]
+                if primary == "lantern":
+                    dieg = {"kind": "lantern_lit", "value": 1, "label": "lantern"}
+                elif primary == "gift_box" and action == "open_prop":
+                    dieg = {"kind": "box_open", "value": 1, "label": "box"}
+                elif primary == "letter" and action in ("open_prop", "hold_up"):
+                    dieg = {"kind": "note_found", "value": 1, "label": "note"}
+                else:
+                    dieg = {"kind": "counter", "value": prop_counts.get(primary, 1), "label": primary}
+        s["diegetic"] = dieg
 
         # Mood-safe expressions
         if action == "cry_sit" or re.search(r"\b(cry|crying|cried|tears?|alone|sorry|hurt|regret|lost|missed|awful|broke|broken)\b", txt):
@@ -1295,6 +1418,9 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
             s["rate"], s["pitch"], s["pause_after"] = "+4%", "-1Hz", 0.56
         else:
             s["rate"], s["pitch"], s["pause_after"] = "+5%", "-1Hz", 0.44
+        pause_ms = _clamp_pause_ms(s.get("pauseAfterMs"), s["pause_after"])
+        s["pauseAfterMs"] = pause_ms
+        s["pause_after"] = round(pause_ms / 1000.0, 3)
 
         prev_actor, prev_who, prev_scene = actor, who, scene
         prev_had_loc = loc is not None
@@ -1318,12 +1444,18 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
     if last["weather"] == "clear":
         last["sfx"] = "birds"
     last["mood"] = "hope"
-    last["rate"], last["pitch"], last["pause_after"] = "+3%", "-1Hz", 0.85
+    last["rate"], last["pitch"], last["pause_after"] = "+3%", "-1Hz", 0.70
+    last["pauseAfterMs"] = 700
+    last["light"] = "sunrise"
+    last["time_of_day"] = "sunrise"
+    # Sunrise finales always happen outdoors (never clipped against the cozy window).
+    if last["world"] == "cozy_room":
+        last["world"] = last_exterior_world
     final_world = last["world"]
     last["scene"] = {
         "bridge_town": "sunrise_wide",
         "forest_trail": "forest_wide",
-        "cozy_room": "room_window",
+        "cozy_room": "sunrise_wide",
         "harbor_street": "harbor_wide",
     }[final_world]
     if last["who"] not in ("crowd",):
@@ -1333,6 +1465,36 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
         last["third_prop"] = None
     last["hero_action"], last["partner_action"] = "idle", "idle"
     last["third_action"] = "idle"
+    last["speaker"] = "narrator"
+
+
+def _detect_speaker(text: str, actor: str, prose: dict, prev_actor: str) -> str:
+    quotes = _quote_spans(text)
+    if not quotes:
+        return "narrator"
+    names = [n.strip().lower() for n in prose["names"]]
+    genders = [g.lower() for g in prose["genders"]]
+    for qs, qe, _ in quotes:
+        ctx = text[max(0, qs - 70):min(len(text), qe + 45)].lower()
+        for role_i, role in ((1, "partner"), (2, "third")):
+            nm = names[role_i]
+            if nm and re.search(rf"\b{re.escape(nm)}\b", ctx):
+                return role
+            g = genders[role_i]
+            pro = r"\b(?:he|him|his)\b" if g == "male" else r"\b(?:she|her|hers)\b" if g == "female" else r""
+            if pro and re.search(pro, ctx) and re.search(r"\b(?:said|says|whispered|asked|laughed|replied|called|muttered|shouted|answered|told|cried)\b", ctx):
+                return role
+    if actor in ("partner", "third"):
+        return actor
+    return "narrator"
+
+
+def _clamp_pause_ms(v, fallback_s: float) -> int:
+    try:
+        ms = int(round(float(v)))
+    except Exception:
+        ms = int(round(fallback_s * 1000))
+    return max(250, min(700, ms))
 
 
 def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, pref_weather: str, rng: random.Random) -> dict:
@@ -1341,26 +1503,23 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
     segs = []
     for idx, beat in enumerate(prose["beats"]):
         rs = raw_shots[idx] if idx < len(raw_shots) and isinstance(raw_shots[idx], dict) else {}
-        act = max(1, min(6, int(rs.get("act") or (1 + idx * 6 // n))))
-        if idx < 4:
-            def_light = "morning"
-        elif idx < 8:
-            def_light = "day"
-        elif idx < 15:
-            def_light = "golden"
-        elif idx < 18:
-            def_light = "storm"
-        elif idx < n - 1:
-            def_light = "golden"
-        else:
-            def_light = "sunrise"
+        arc = scene_arc_beat(idx, n)
+        act = arc["id"]
+        def_light = arc["time"] if arc["time"] in VALID_LIGHTS else "day"
         light = rs.get("light") if rs.get("light") in VALID_LIGHTS else def_light
         weather = rs.get("weather") if rs.get("weather") in VALID_WEATHERS else "clear"
         scene = rs.get("scene") if rs.get("scene") in VALID_SCENES else ("bridge_wide" if idx in (0, n - 1) else "duo_bridge")
+        speaker = rs.get("speaker") if rs.get("speaker") in VALID_SPEAKERS else "narrator"
+        preset = rs.get("shot_preset") if rs.get("shot_preset") in VALID_PRESETS else None
+        dieg = rs.get("diegetic") if isinstance(rs.get("diegetic"), dict) else None
+        pause_ms = _clamp_pause_ms(rs.get("pauseAfterMs"), 0.45)
         segs.append({
             "id": f"s{idx + 1:02d}",
             "act": act,
-            "world": scene_world(scene),
+            "beat": arc["id"],
+            "arc_name": arc["name"],
+            "time_of_day": def_light,
+            "world": SCENE_WORLD.get(scene, scene_world(scene)),
             "light": light,
             "weather": weather,
             "scene": scene,
@@ -1376,7 +1535,11 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
             "partner_expr": rs.get("partner_expr") if rs.get("partner_expr") in VALID_EXPRS else "smile",
             "third_expr": rs.get("third_expr") if rs.get("third_expr") in VALID_EXPRS else "soft_smile",
             "mood": rs.get("mood") if rs.get("mood") in VALID_MOODS else "warm",
-            "pause_after": 0.45,
+            "speaker": speaker,
+            "shot_preset": preset,
+            "diegetic": dieg,
+            "pauseAfterMs": pause_ms,
+            "pause_after": round(pause_ms / 1000.0, 3),
             "rate": "+5%",
             "pitch": "-1Hz",
             "rain": weather == "rain",
@@ -1391,6 +1554,7 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
     }
     apply_consistency(segs, prose, pref_weather, cast, prop_key)
     sid = f"{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d')}_{slugify(prose['title'])}"
+    voices = MANIFEST["voices"]
     return {
         "id": sid,
         "title": prose["title"],
@@ -1398,9 +1562,11 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
         "archetype": arch_key,
         "prop_focus": prop_key,
         "premise": prose["premise"],
-        "voice": "en-US-BrianNeural",
-        "voice_fallbacks": ["en-US-GuyNeural"],
-        "kokoro_fallback": "am_michael",
+        "schema_version": 2,
+        "arc_beats": [a["name"] for a in ARC_BEATS],
+        "voice": voices["narrator"]["edge"],
+        "voice_fallbacks": voices["narrator"]["edge_fallbacks"],
+        "kokoro_fallback": voices["narrator"]["kokoro"],
         "cast": cast,
         "segments": segs,
     }
@@ -1451,8 +1617,33 @@ def validate_visual_match(segs: list[dict], prose: dict, cast: dict | None = Non
             errors.append(f"{tag}: narration says fog/mist but weather={s['weather']}")
         if _time_word(low, r"\b(?:dusk|evening|twilight|sunset)\b") and s["light"] != "dusk":
             errors.append(f"{tag}: narration says dusk/evening but light={s['light']}")
-        if _time_word(low, r"\bmorning\b") and s["light"] not in ("morning", "snowy", "sunrise"):
+        if _time_word(low, r"\bmorning\b") and not re.search(r"\b(?:every|each)\s+(?:\w+\s+){0,2}morning\b", low) and s["light"] not in ("morning", "snowy", "sunrise"):
             errors.append(f"{tag}: narration says morning but light={s['light']}")
+    # POV lock: no second-person address outside quoted dialogue.
+    narration = re.sub(r'"[^"]*"|“[^”]*”', " ", " ".join(segs[i]["text"] for i in range(len(segs))))
+    if re.search(r"\b(?:you|your|yours|yourself|yourselves)\b", narration, re.I):
+        errors.append("POV lock: narration addresses the viewer as 'you'")
+    # Chronological time-of-day progression.
+    prev_rank = -1.0
+    for i, s in enumerate(segs):
+        tod = s.get("time_of_day") or s.get("light") or "day"
+        rank = TIME_RANK.get(s.get("light", "day"), TIME_RANK.get(tod, 0.3))
+        if rank < prev_rank - 1e-9:
+            errors.append(f"seg {i + 1}: time-of-day flips backwards ({s.get('light')} rank {rank:.2f} < {prev_rank:.2f})")
+        if rank > prev_rank:
+            prev_rank = rank
+        if s.get("speaker", "narrator") not in VALID_SPEAKERS:
+            errors.append(f"seg {i + 1}: bad speaker {s.get('speaker')!r}")
+    # Sunrise finales and any sunrise/dawn beat must be exterior.
+    last = segs[-1]
+    if last.get("light") != "sunrise":
+        errors.append("final beat is not sunrise")
+    if last.get("world") == "cozy_room" or last.get("scene") in ("room_wide", "room_window", "room_cu", "hearth_side", "table_tea"):
+        errors.append(f"finale must be exterior, got {last.get('world')}/{last.get('scene')}")
+    for i, s in enumerate(segs):
+        low = strip_figurative(s["text"]).lower()
+        if s.get("light") == "sunrise" and s.get("world") == "cozy_room":
+            errors.append(f"seg {i + 1}: sunrise staged indoors")
     return errors
 
 
@@ -1490,6 +1681,7 @@ def main():
     ap.add_argument("--record-from")
     ap.add_argument("--record-source", default="groq")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--self-test-out", default="")
     args = ap.parse_args()
 
     history_path = Path(args.history)
@@ -1526,7 +1718,7 @@ def main():
                 "I held the umbrella right over her shoulder and handed her the warm loaf of bread tucked inside my coat.",
                 "She blinked up in shock, let out a shaky laugh, and we walked straight home past the glowing window.",
                 "At dawn I stood above the river watching pink clouds spill gold across every tile roof in town.",
-                "I hope someone keeps a warm cup waiting for you tonight — go sit beside them before sunrise.",
+                "I hope someone keeps a warm cup waiting tonight, and I sit beside them before sunrise.",
             ],
         }
         ok, err = validate_prose(sample, {})
@@ -1543,6 +1735,9 @@ def main():
         one_pov = {**sample, "beats": list(sample["beats"])}
         one_pov["beats"][0] = "The bell rings softly beside the mossy log in the forest trail."
         assert validate_prose(one_pov, {})[0], "one atmospheric visual beat must be allowed"
+        bad_you = {**sample, "beats": list(sample["beats"])}
+        bad_you["beats"][-1] = "I hope someone keeps a warm cup waiting for you tonight before sunrise."
+        assert not validate_prose(bad_you, {})[0], "second-person POV outro must be rejected"
         bad_premise = {**sample, "premise": "A foggy day, a bell, and a secret note."}
         assert not validate_prose(bad_premise, {})[0], "outline-style premise must be rejected"
         bad_quote = {**sample, "beats": list(sample["beats"])}
@@ -1576,6 +1771,9 @@ def main():
         assert segs[19]["scene"] == "harbor_walk" and segs[19]["who"] == "duo"
         assert segs[20]["scene"] == "river_view" and segs[20]["light"] == "sunrise"
         assert segs[-1]["light"] == "sunrise" and segs[-1]["world"] == "bridge_town"
+        if args.self_test_out:
+            Path(args.self_test_out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.self_test_out).write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
         print(f"OK self-test '{st['title']}' | {len(st['segments'])} segs | worlds={worlds} | partner={st['cast']['partner']['hat']}/{st['cast']['partner']['outfit']} (no moustache) | visual-match=pass")
         return
 

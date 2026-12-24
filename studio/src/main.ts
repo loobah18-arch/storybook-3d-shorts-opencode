@@ -7,6 +7,7 @@ declare global {
       init: (timings: TimingsData) => void;
       renderFrame: (frameIdx: number) => void;
       renderStill: (seg: SegmentTiming, u: number, t: number, drawCaptions?: boolean) => void;
+      framingReport: () => Record<string, unknown>;
       ready: boolean;
     };
   }
@@ -25,5 +26,8 @@ window.__studio = {
   },
   renderStill(seg: SegmentTiming, u: number, t: number, drawCaptions = false) {
     engine.renderSegment(seg, u, t, null, drawCaptions);
+  },
+  framingReport() {
+    return engine.framingReport();
   },
 };

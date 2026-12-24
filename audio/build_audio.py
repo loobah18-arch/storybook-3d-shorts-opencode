@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-Builds the 48 kHz stereo soundtrack, word timings, timings.json, shots_qa.json & cues.md
+Builds the 48 kHz stereo soundtrack, shared word-level timings, timings.json, shots_qa.json & cues.md
 for Lantern Story Studio (30 fps default, -14 LUFS calibrated).
-  - Primary voice: free edge-tts (en-US-BrianNeural) with WordBoundary sync.
-  - Backup voice: free Kokoro CPU (am_michael).
-  - Rich procedural world foley: footsteps by surface (wood/snow/stone), river/ocean waves,
-    forest rustling leaves, cozy fireplace crackle, teacup clink, door creak, rain, thunder,
-    swing squeak, heartbeat, sparkle shimmer, birds, bell toll, felt piano + cello + strings.
+  - Free edge-tts multi-voice cast (narrator en-US-BrianNeural, distinct partner/third voices) with Kokoro fallbacks.
+  - Pre-TTS sanitizer: duplicate words, numbers/punctuation, homographs (read -> red, tear, wind, live).
+  - 7-beat dynamic score arc + action-synced diegetic SFX; outdoor weather/birds hard-disabled indoors.
+  - 2-4 s sub-shots stored in timings.json; per-frame voice amplitude for audio-driven lip sync.
 """
 import argparse
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -26,8 +26,12 @@ sys.path.insert(0, str(HERE))
 import dsp  # noqa: E402
 import instruments as inst  # noqa: E402
 import sfx_gen as sg  # noqa: E402
+from sanitizer import sanitize_for_tts  # noqa: E402
 
 SR = dsp.SR
+MANIFEST = json.loads((HERE.parent / "studio" / "manifest.json").read_text(encoding="utf-8"))
+VALID_PRESETS = list(MANIFEST["shot_presets"])
+HOMO_REV = {"red": "read", "lyve": "live", "liv": "live", "wynd": "wind", "tare": "tear", "teer": "tear"}
 
 
 def felt_piano(f: float, dur: float = 2.6, vel: float = 0.7, r=None) -> np.ndarray:
@@ -118,6 +122,31 @@ def door_creak(r) -> np.ndarray:
     return dsp.pan(dsp.bp(np.sign(np.sin(ph)) * env, 240, 1400, order=2), -0.18)
 
 
+def door_knock(r) -> np.ndarray:
+    n = dsp.ns(1.1)
+    out = np.zeros(n)
+    for dt in (0.0, 0.24, 0.48):
+        m = dsp.ns(0.16)
+        t = np.arange(m, dtype=np.float64) / SR
+        hit = dsp.bp(dsp.colored(m, r, slope=1.1), 160.0, 1300.0, order=2) * np.exp(-t / 0.035) * 0.8
+        i0 = dsp.ns(dt)
+        out[i0:i0 + m] += hit[: max(0, n - i0)]
+    return dsp.pan(out, 0.18)
+
+
+def thud(r) -> np.ndarray:
+    n = dsp.ns(0.5)
+    t = np.arange(n, dtype=np.float64) / SR
+    return dsp.pan(dsp.lp(dsp.colored(n, r, slope=1.4), 190.0, order=2) * np.exp(-t / 0.09) * 0.9, 0.0)
+
+
+def wind_gust(r, dur: float = 1.8) -> np.ndarray:
+    n = dsp.ns(dur)
+    t = np.arange(n, dtype=np.float64) / SR
+    env = np.sin(np.pi * np.clip(t / dur, 0, 1)) ** 1.4
+    return dsp.st(dsp.bp(dsp.colored(n, r, slope=0.8), 220.0, 1900.0, order=2) * env * 0.42)
+
+
 def sparkle_shimmer(r) -> np.ndarray:
     n = dsp.ns(1.8)
     l = np.zeros(n)
@@ -189,6 +218,110 @@ def trim_edges(wav: np.ndarray, pad_s: float = 0.04) -> tuple[np.ndarray, float]
     return wav[s0:s1], s0 / SR
 
 
+def restore_display_words(words: list[dict], original: str, sanitized: str) -> list[dict]:
+    """Map TTS word boundaries back to the original on-screen words (read, not red)."""
+    orig_toks = re.findall(r"[A-Za-z0-9]+(?:'[A-Za-z]+)?|&", original)
+    if len(orig_toks) == len(words):
+        for w, ot in zip(words, orig_toks):
+            if ot == "&":
+                continue
+            sw = re.sub(r"[^A-Za-z0-9']", "", w["w"]).lower()
+            if sw == ot.lower() or HOMO_REV.get(sw) == ot.lower():
+                w["w"] = ot
+        return words
+    for w in words:
+        low = re.sub(r"[^A-Za-z']", "", w["w"]).lower()
+        if low in HOMO_REV and re.search(r"\b" + HOMO_REV[low] + r"\b", original, re.I):
+            w["w"] = HOMO_REV[low]
+    return words
+
+
+def seg_voice_plan(story: dict, seg: dict):
+    speaker = seg.get("speaker", "narrator")
+    voices = MANIFEST["voices"]
+    cast = story.get("cast", {})
+    if speaker in ("partner", "third"):
+        gender = (cast.get(speaker) or {}).get("gender", "male")
+        vp = voices[speaker]
+        primary = vp["edge_female"] if gender == "female" else vp["edge_male"]
+        fallbacks = vp.get("edge_fallbacks", ["en-US-GuyNeural"])
+        kokoro = vp["kokoro_female"] if gender == "female" else vp["kokoro_male"]
+        return [primary] + [v for v in fallbacks if v != primary], kokoro
+    narr = voices["narrator"]
+    primary = story.get("voice", narr["edge"])
+    fallbacks = list(story.get("voice_fallbacks", narr["edge_fallbacks"]))
+    kokoro = story.get("kokoro_fallback", narr["kokoro"])
+    return [primary] + [v for v in fallbacks if v != primary], kokoro
+
+
+def pick_subshot_presets(seg: dict) -> list[str]:
+    actions = [seg.get("hero_action", "idle"), seg.get("partner_action", "idle"), seg.get("third_action", "idle")]
+    motion = any(a in ("walk", "walk_stairs", "run", "run_urgent") for a in actions)
+    prop = any(seg.get(k) for k in ("hero_prop", "partner_prop", "third_prop"))
+    who = seg.get("who", "duo")
+    scene = seg.get("scene", "")
+    light = seg.get("light", "day")
+    mood = seg.get("mood", "warm")
+    if seg.get("shot_preset") in VALID_PRESETS:
+        primary = seg["shot_preset"]
+    elif light == "sunrise":
+        primary = "high_angle_sunrise_pullback"
+    elif any(a == "push_door_open" for a in actions):
+        primary = "door_threshold_reveal"
+    elif motion:
+        primary = "tracking_motion"
+    elif who in ("duo", "crowd", "hero_third", "partner_third"):
+        primary = "two_shot_height_contrast"
+    elif scene.endswith("_cu") or seg.get("actor") in ("partner", "third"):
+        primary = "emotional_closeup"
+    elif prop:
+        primary = "macro_prop_insert"
+    elif scene in ("lighthouse_view", "river_view", "tower_balcony"):
+        primary = "low_angle_sky"
+    else:
+        primary = "establishing_wide"
+    if prop and primary not in ("macro_prop_insert", "door_threshold_reveal"):
+        secondary = "macro_prop_insert"
+    elif who in ("duo", "crowd", "hero_third", "partner_third") and primary != "over_shoulder":
+        secondary = "over_shoulder" if mood in ("sad", "tense", "climax", "hope") else "two_shot_height_contrast"
+    elif motion:
+        secondary = "emotional_closeup"
+    elif mood in ("sad", "tense", "climax"):
+        secondary = "emotional_closeup"
+    elif light in ("golden", "sunrise"):
+        secondary = "low_angle_sky" if scene in ("lighthouse_view", "river_view", "tower_balcony", "harbor_wide", "sunrise_wide") else "establishing_wide"
+    else:
+        secondary = "over_shoulder"
+    return [primary, secondary]
+
+
+def build_subshots(seg_records: list[dict], fps: int) -> int:
+    total = 0
+    for seg in seg_records:
+        dur = max(0.5, seg["end"] - seg["start"])
+        n = max(1, min(4, int(round(dur / 3.0))))
+        if dur / n > 4.0:
+            n += 1
+        if dur / n < 1.8 and n > 1:
+            n -= 1
+        presets = pick_subshot_presets(seg)
+        subs = []
+        for k in range(n):
+            u0, u1 = k / n, (k + 1) / n
+            subs.append({
+                "index": k,
+                "preset": presets[k % len(presets)] if k > 0 else presets[0],
+                "u0": round(u0, 4),
+                "u1": round(u1, 4),
+                "start": round(seg["start"] + u0 * dur, 3),
+                "end": round(seg["start"] + u1 * dur, 3) if k < n - 1 else seg["end"],
+            })
+        seg["sub_shots"] = subs
+        seg["shot_preset"] = subs[0]["preset"]
+        total += n
+    return total
+
+
 def build_score(segments: list[dict], total_s: float, title: str) -> tuple[np.ndarray, list[str]]:
     N = dsp.ns(total_s)
     music = np.zeros((2, N), dtype=np.float64)
@@ -202,31 +335,75 @@ def build_score(segments: list[dict], total_s: float, title: str) -> tuple[np.nd
     def put_m(buf, x, t, p=0.0, g=1.0):
         dsp.place(buf, dsp.pan(np.asarray(x, dtype=np.float64), p), t, g)
 
-    put_s(sfx, sg.breeze(total_s, r, level=0.09, gust=0.18, bright=780), 0.0, 0.36)
+    put_s(sfx, sg.breeze(total_s, r, level=0.08, gust=0.16, bright=780), 0.0, 0.30)
 
     D_MAJ = [[50, 57, 62, 66], [43, 50, 55, 59], [47, 54, 59, 62], [45, 52, 57, 61]]
     B_MIN = [[47, 54, 59, 62], [43, 50, 55, 59], [40, 47, 52, 55], [42, 49, 54, 57]]
+    # 7-beat dynamic arc: pad/piano/cello/density scale per arc beat.
+    ARC_DYN = {
+        1: {"pad": 0.72, "piano": 0.78, "cello": 0.78, "step": 0.78},
+        2: {"pad": 0.95, "piano": 1.05, "cello": 0.92, "step": 0.56},
+        3: {"pad": 0.88, "piano": 0.92, "cello": 0.94, "step": 0.66},
+        4: {"pad": 0.72, "piano": 0.70, "cello": 0.86, "step": 1.15},
+        5: {"pad": 0.82, "piano": 0.94, "cello": 0.82, "step": 0.72},
+        6: {"pad": 1.12, "piano": 0.92, "cello": 1.18, "step": 0.52},
+        7: {"pad": 1.18, "piano": 1.12, "cello": 1.12, "step": 0.60},
+    }
 
     for seg in segments:
         t0, t1 = float(seg["start"]), float(seg["end"])
         dur = max(0.5, t1 - t0)
         mood = seg.get("mood", "warm")
         world = seg.get("world", "bridge_town")
+        scene = seg.get("scene", "")
+        light = seg.get("light", "day")
+        beat = int(seg.get("beat") or seg.get("act") or 1)
+        arc = ARC_DYN.get(max(1, min(7, beat)), ARC_DYN[1])
+        indoor = world == "cozy_room"
+        weather = seg.get("weather", "clear")
         sx = seg.get("sfx")
+        text_low = (seg.get("text") or "").lower()
+        actions = [seg.get("hero_action", "idle"), seg.get("partner_action", "idle"), seg.get("third_action", "idle")]
 
-        # Ambient bed per world!
+        # Ambient bed per world (outdoor weather/bird beds only outside)
         if world == "harbor_street":
             put_s(sfx, sg.water_bed(dur + 0.5, r, close=0.45), t0, 0.16)
-        elif world == "cozy_room":
+        elif indoor:
             put_s(sfx, hearth_crackle(dur + 0.4, r), t0, 0.30)
         elif world == "forest_trail":
-            put_s(sfx, sg.breeze(dur + 0.4, r, level=0.14, gust=0.25, bright=1150), t0, 0.28)
+            put_s(sfx, sg.breeze(dur + 0.4, r, level=0.14, gust=0.25, bright=1150), t0, 0.26)
+        else:
+            put_s(sfx, sg.breeze(dur + 0.4, r, level=0.07, gust=0.14, bright=820), t0, 0.18)
 
-        if seg.get("rain"):
-            put_s(sfx, rain_stereo(dur + 0.6, r, intensity=0.82 if mood == "climax" else 0.56), max(0.0, t0 - 0.12), 0.60)
-        if seg.get("thunder"):
+        # Outdoor weather audio is hard-disabled in the cozy room.
+        if not indoor and (seg.get("rain") or weather == "rain") and light not in ("sunrise",):
+            put_s(sfx, rain_stereo(dur + 0.6, r, intensity=0.82 if mood == "climax" else 0.56), max(0.0, t0 - 0.12), 0.58)
+            cues.append(f"- `{t0:.1f}s` rain bed ({seg['id']})")
+        if not indoor and seg.get("thunder"):
             put_s(sfx, distant_thunder(r, dur=4.2), t0 + min(0.7, dur * 0.2), 0.54)
             cues.append(f"- `{t0:.1f}s` thunder ({seg['id']})")
+        if not indoor and (light == "storm" or beat == 6):
+            put_s(sfx, wind_gust(r, min(2.2, dur + 0.4)), t0 + 0.05, 0.26)
+        elif not indoor and re.search(r"\bwind|gust|breeze\b", text_low):
+            put_s(sfx, wind_gust(r, min(1.8, dur)), t0 + 0.1, 0.20)
+
+        # Action-synced diegetic SFX
+        if any(a == "push_door_open" for a in actions) or "push_door_open" == sx:
+            put_s(sfx, door_creak(r), t0 + 0.18, 0.46)
+            put_s(sfx, thud(r), t0 + 0.72, 0.26)
+            cues.append(f"- `{t0 + 0.2:.1f}s` door creak ({seg['id']})")
+        if re.search(r"\bknock(?:ed|s|ing)?\b", text_low):
+            put_s(sfx, door_knock(r), t0 + 0.2, 0.42)
+            cues.append(f"- `{t0 + 0.2:.1f}s` knock ({seg['id']})")
+        if re.search(r"\b(thud|slam(?:med)?|dropped|fell|falling|collapsed)\b", text_low):
+            put_s(sfx, thud(r), t0 + min(0.9, dur * 0.45), 0.32)
+        if any(a in ("hand_hold", "hug_embrace", "lean_comfort_or_kiss") for a in actions):
+            put_m(sfx, inst.glock(inst.m2f(76), vel=0.32, r=r, dur=1.8), t0 + 0.25, p=0.1, g=0.14)
+        if any(a in ("cry_sit", "cry_kneel_or_hunch", "sit_wall_slump") for a in actions) or mood == "sad":
+            put_s(sfx, heartbeat_pair(), t0 + 0.5, 0.24)
+        elif beat == 6 and not indoor:
+            for hb in np.arange(t0, t1 - 0.5, 1.15):
+                put_s(sfx, heartbeat_pair(), float(hb), 0.26)
 
         if sx == "lantern_chime":
             put_m(sfx, inst.glock(inst.m2f(81), vel=0.52, r=r, dur=2.0), t0 + 0.12, p=-0.15, g=0.22)
@@ -238,40 +415,75 @@ def build_score(segments: list[dict], total_s: float, title: str) -> tuple[np.nd
             put_m(sfx, sg.swing_squeak(r, a=0.65, fwd=False), t0 + 2.1, p=-0.25, g=0.14)
         elif sx == "heartbeat":
             for hb in np.arange(t0, t1 - 0.5, 1.15):
-                put_s(sfx, heartbeat_pair(), float(hb), 0.45)
+                put_s(sfx, heartbeat_pair(), float(hb), 0.35)
         elif sx == "teacup_clink":
             put_s(sfx, teacup_clink(r), t0 + 0.4, 0.48)
         elif sx == "door_creak":
             put_s(sfx, door_creak(r), t0 + 0.15, 0.45)
+        elif sx == "door_knock":
+            put_s(sfx, door_knock(r), t0 + 0.15, 0.45)
+        elif sx == "thud":
+            put_s(sfx, thud(r), t0 + 0.2, 0.42)
+        elif sx == "wind_gust":
+            put_s(sfx, wind_gust(r, min(2.0, dur)), t0 + 0.1, 0.3)
+        elif sx == "chime":
+            put_m(sfx, inst.glock(inst.m2f(83), vel=0.48, r=r, dur=1.8), t0 + 0.15, p=0.2, g=0.2)
         elif sx == "sparkle":
-            put_s(sfx, sparkle_shimmer(r), t0 + 0.25, 0.55)
+            put_s(sfx, sparkle_shimmer(r), t0 + 0.25, 0.5)
         elif sx == "whoosh":
             put_s(sfx, dsp.fades(dsp.bp(dsp.colored(dsp.ns(0.5), r, slope=0.5), 320, 2600), 0.08, 0.25), t0 + 0.05, 0.22)
         elif sx in ("footsteps_wood", "footsteps_snow", "footsteps_stone"):
             surf = sx.split("_")[1]
-            step_t = 0.34 if seg.get("hero_action") == "run" else 0.52
+            step_t = 0.32 if any(a in ("run", "run_urgent") for a in actions) else 0.52
             for st_t in np.arange(t0 + 0.12, t1 - 0.2, step_t):
                 put_m(sfx, footstep(r, surf), float(st_t), p=(0.2 if int(st_t * 3) % 2 else -0.2), g=0.32)
         elif sx == "birds":
-            put_m(sfx, sg.bird_chirps(min(dur + 2.0, 9.0), r, density=0.65, kind="sparrow"), t0 + 0.2, p=0.35, g=0.20)
-            put_m(sfx, sg.bird_chirps(min(dur + 1.5, 8.0), r, density=0.45, kind="blackbird"), t0 + 1.0, p=-0.35, g=0.16)
+            if not indoor and weather != "rain" and light not in ("storm", "dusk"):
+                put_m(sfx, sg.bird_chirps(min(dur + 2.0, 9.0), r, density=0.65, kind="sparrow"), t0 + 0.2, p=0.35, g=0.18)
+                put_m(sfx, sg.bird_chirps(min(dur + 1.5, 8.0), r, density=0.45, kind="blackbird"), t0 + 1.0, p=-0.35, g=0.14)
+        elif sx == "paper_boat":
+            put_s(sfx, sg.whoosh(0.5, r, peak=0.25, f_lo=380, f_hi=1900), t0 + 0.2, 0.2)
+        elif sx == "rain" and not indoor:
+            put_s(sfx, rain_stereo(dur, r, intensity=0.5), t0, 0.42)
+        elif sx == "waves":
+            put_s(sfx, sg.water_bed(dur + 0.4, r, close=0.5), t0, 0.14)
+        elif sx == "forest_leaves" and not indoor:
+            put_s(sfx, sg.breeze(dur + 0.4, r, level=0.12, gust=0.2, bright=1100), t0, 0.16)
+        elif sx == "hearth_crackle" and indoor:
+            pass
 
-        chords = B_MIN if mood == "sad" else D_MAJ
-        ch = chords[int(seg["idx"]) % len(chords)]
-        pad_vel = 0.26 if mood in ("gentle", "sad") else 0.46 if mood == "hope" else 0.34
+        # Action-based surface footsteps (walk/run) even when no explicit sfx cue was set
+        motion_actions = [a for a in actions if a in ("walk", "walk_stairs", "run", "run_urgent")]
+        if motion_actions and sx not in ("footsteps_wood", "footsteps_snow", "footsteps_stone"):
+            surf = "snow" if weather == "snow" or light == "snowy" else "wood" if world in ("bridge_town", "cozy_room") else "stone"
+            fast = any(a in ("run", "run_urgent") for a in motion_actions)
+            step_t = 0.32 if fast else 0.52
+            for st_t in np.arange(t0 + 0.12, t1 - 0.2, step_t):
+                put_m(sfx, footstep(r, surf), float(st_t), p=(0.2 if int(st_t * 3) % 2 else -0.2), g=0.28 if surf != "snow" else 0.22)
+
+        chords = B_MIN if mood in ("sad", "tense") else D_MAJ
+        ch = chords[int(seg.get("idx", 0)) % len(chords)]
+        pad_vel = (0.26 if mood in ("gentle", "sad") else 0.46 if mood == "hope" else 0.34) * arc["pad"]
         pad_warm = 680.0 if mood == "sad" else 1200.0 if mood in ("joy", "hope") else 860.0
         put_s(music, inst.pad([inst.m2f(m) for m in ch[:3]], dur, vel=pad_vel, r=r, att=0.65, rel=0.85, warm=pad_warm), t0, 0.34)
-        put_s(music, cello_bass(inst.m2f(ch[0] - 12), dur + 0.4, vel=0.56 if mood in ("sad", "climax", "hope") else 0.42), t0, 0.36)
+        put_s(music, cello_bass(inst.m2f(ch[0] - 12), dur + 0.4, vel=(0.56 if mood in ("sad", "climax", "hope") else 0.42) * arc["cello"]), t0, 0.36)
 
-        step = 0.44 if mood == "joy" else 1.05 if mood == "sad" else 0.62 if mood in ("tense", "climax") else 0.70
+        step = (0.44 if mood == "joy" else 1.05 if mood == "sad" else 0.62 if mood in ("tense", "climax") else 0.70) * arc["step"]
         for k, tt in enumerate(np.arange(t0, t1 - 0.18, step)):
             m = ch[k % len(ch)] + (12 if (mood in ("joy", "hope") and k % 3 == 2) else 0)
-            put_s(music, felt_piano(inst.m2f(m), 2.4, vel=0.54, r=r), float(tt), 0.54)
+            put_s(music, felt_piano(inst.m2f(m), 2.4, vel=0.54 * arc["piano"], r=r), float(tt), 0.54)
+        if beat == 7:
+            for k, m in enumerate([ch[0] + 12, ch[2] + 12, ch[3] + 12]):
+                put_m(music, inst.glock(inst.m2f(m), vel=0.32, r=r, dur=2.6), t0 + 0.3 + k * 0.42, p=-0.2 + k * 0.2, g=0.12)
 
     tail_t = max(0.0, total_s - 3.6)
     for m in [50, 57, 62, 66, 74]:
         put_s(music, felt_piano(inst.m2f(m), 3.5, vel=0.60, r=r), tail_t + (m - 50) * 0.015, 0.48)
-    put_m(sfx, sg.bird_chirps(3.4, r, density=0.6, kind="sparrow"), tail_t + 0.4, p=0.2, g=0.18)
+    last_world = segments[-1].get("world", "bridge_town") if segments else "bridge_town"
+    last_weather = segments[-1].get("weather", "clear") if segments else "clear"
+    last_light = segments[-1].get("light", "sunrise") if segments else "sunrise"
+    if last_world != "cozy_room" and last_weather not in ("rain", "snow", "fog") and last_light != "storm":
+        put_m(sfx, sg.bird_chirps(3.4, r, density=0.6, kind="sparrow"), tail_t + 0.4, p=0.2, g=0.16)
 
     ir = dsp.make_ir(1.05, seed=19, pre=0.016, hf=0.72)
     bed = (music * 0.74 + dsp.convolve_st(music, ir) * 0.32) + sfx * 0.86
@@ -291,47 +503,56 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     story = json.loads(Path(args.story).read_text(encoding="utf-8"))
     fps = args.fps
-    voice_candidates = [story.get("voice", "en-US-BrianNeural")] + list(story.get("voice_fallbacks", ["en-US-GuyNeural"]))
-    kokoro_voice = story.get("kokoro_fallback", "am_michael")
 
-    engine_used = "edge-tts"
-    active_voice = voice_candidates[0]
     kokoro_pipe = None
+    engines_used = set()
+    voices_used = set()
     seg_records, voice_chunks, all_words = [], [], []
     cur_t = 0.38
 
     with tempfile.TemporaryDirectory() as tmp:
         for idx, seg in enumerate(story["segments"]):
-            text = seg["text"].strip()
+            original = seg["text"].strip()
+            text = sanitize_for_tts(original)
+            speaker = seg.get("speaker", "narrator")
             rate, pitch = seg.get("rate", "+5%"), seg.get("pitch", "-1Hz")
             raw_mp3 = os.path.join(tmp, f"seg_{idx}.mp3")
             raw_wav = os.path.join(tmp, f"seg_{idx}.wav")
             eq_wav = os.path.join(tmp, f"eq_{idx}.wav")
             seg_words = []
+            edge_candidates, kokoro_voice = seg_voice_plan(story, seg)
+            used_engine, used_voice = "edge-tts", edge_candidates[0]
 
-            if engine_used == "edge-tts":
-                ok = False
-                for vc in [active_voice] + [v for v in voice_candidates if v != active_voice]:
-                    try:
-                        seg_words = asyncio.run(synth_edge_segment(text, vc, rate, pitch, raw_mp3))
-                        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw_mp3, "-ar", str(SR), "-ac", "1", raw_wav], check=True)
-                        active_voice, ok = vc, True
-                        break
-                    except Exception as exc:
-                        print(f"[WARN] edge-tts ({vc}) seg {idx}: {exc}")
-                if not ok:
-                    engine_used = "kokoro"
-            if engine_used == "kokoro":
-                if kokoro_pipe is None:
-                    from kokoro import KPipeline
-                    kokoro_pipe = KPipeline(lang_code="a")
-                seg_words = synth_kokoro_segment(kokoro_pipe, text, kokoro_voice, raw_wav)
+            ok = False
+            for vc in edge_candidates:
+                try:
+                    seg_words = asyncio.run(synth_edge_segment(text, vc, rate, pitch, raw_mp3))
+                    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw_mp3, "-ar", str(SR), "-ac", "1", raw_wav], check=True)
+                    used_voice, ok = vc, True
+                    break
+                except Exception as exc:
+                    print(f"[WARN] edge-tts ({vc}) seg {idx}: {exc}")
+            if not ok:
+                try:
+                    if kokoro_pipe is None:
+                        from kokoro import KPipeline
+                        kokoro_pipe = KPipeline(lang_code="a")
+                    seg_words = synth_kokoro_segment(kokoro_pipe, text, kokoro_voice, raw_wav)
+                    used_engine, used_voice = "kokoro", kokoro_voice
+                except Exception as exc:
+                    raise RuntimeError(f"All TTS engines failed on segment {idx}: {exc}") from exc
+            engines_used.add(used_engine)
+            voices_used.add(used_voice)
 
+            seg_words = restore_display_words(seg_words, original, text)
             warm_voice_eq(raw_wav, eq_wav)
             wav, _ = sf.read(eq_wav, dtype="float32")
             wav_trim, trim_off = trim_edges(wav)
             dur = len(wav_trim) / SR
-            pause = float(seg.get("pause_after", 0.44))
+            raw_pause = seg.get("pause_after")
+            if raw_pause is None and seg.get("pauseAfterMs") is not None:
+                raw_pause = float(seg["pauseAfterMs"]) / 1000.0
+            pause = max(0.25, min(0.70, float(raw_pause if raw_pause is not None else 0.44)))
             start_s, end_s = cur_t, cur_t + dur + pause
 
             rec = dict(seg)
@@ -342,12 +563,22 @@ def main():
                 "end": round(end_s, 3),
                 "a": int(round((0.0 if idx == 0 else start_s) * fps)),
                 "b": int(round(end_s * fps)),
+                "pause_after": round(pause, 3),
+                "pauseAfterMs": int(round(pause * 1000)),
+                "speaker": speaker,
+                "voice": used_voice,
+                "voice_engine": used_engine,
+                "tts_text": text,
             })
             seg_records.append(rec)
             voice_chunks.append((start_s, wav_trim))
             for w in seg_words:
                 wt0 = max(start_s, start_s + w["t0"] - trim_off)
-                all_words.append({"w": w["w"], "t0": round(wt0, 3), "t1": round(max(wt0 + 0.08, start_s + w["t1"] - trim_off), 3), "seg": idx})
+                wt1 = max(wt0 + 0.08, start_s + w["t1"] - trim_off)
+                all_words.append({
+                    "w": w["w"], "t0": round(wt0, 3), "t1": round(wt1, 3),
+                    "seg": idx, "speaker": speaker,
+                })
             cur_t = end_s
 
     total_s = round(cur_t + 1.8, 2)
@@ -355,6 +586,7 @@ def main():
     seg_records[-1]["b"] = int(round(total_s * fps))
     total_frames = seg_records[-1]["b"]
     total_samples = dsp.ns(total_s)
+    shot_count = build_subshots(seg_records, fps)
 
     voice_track = np.zeros(total_samples, dtype=np.float32)
     spoken = 0
@@ -363,6 +595,16 @@ def main():
         if i1 > i0:
             voice_track[i0:i1] += wav[: i1 - i0]
             spoken += i1 - i0
+
+    # Per-frame voice amplitude for audio-driven mouths (0..1)
+    amp = []
+    win_amp = max(1, int(0.045 * SR))
+    for f in range(total_frames):
+        s0 = min(total_samples, int(f * SR / fps))
+        s1 = min(total_samples, max(s0 + 1, int((f + 1) * SR / fps)))
+        chunk = np.abs(voice_track[s0:s1])
+        rms = float(np.sqrt(np.mean(chunk * chunk))) if len(chunk) else 0.0
+        amp.append(round(max(0.0, min(1.0, rms / 0.10)), 3))
 
     bed, cues = build_score(seg_records, total_s, story.get("title", "Lantern Story"))
     win = max(1, int(0.05 * SR))
@@ -384,34 +626,47 @@ def main():
     final_p = os.path.join(args.out_dir, "audio.wav")
     sf.write(raw_p, np.clip(mix_st.T, -0.99, 0.99).astype(np.float32), SR)
 
-    chain = "alimiter=limit=0.92:attack=4:release=55,loudnorm=I=-13.8:TP=-1.2:LRA=4"
+    chain = "alimiter=limit=0.92:attack=4:release=55,loudnorm=I=-14.0:TP=-1.2:LRA=4"
     p = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", raw_p, "-af", f"{chain}:print_format=json", "-f", "null", "-"], capture_output=True, text=True, check=True)
     stats = json.loads(p.stderr[p.stderr.rfind("{") : p.stderr.rfind("}") + 1])
-    ln2 = f"alimiter=limit=0.92:attack=4:release=55,loudnorm=I=-13.8:TP=-1.2:LRA=4:measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:offset={stats['target_offset']}:linear=true"
+    ln2 = f"alimiter=limit=0.92:attack=4:release=55,loudnorm=I=-14.0:TP=-1.2:LRA=4:measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:offset={stats['target_offset']}:linear=true"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw_p, "-af", ln2, "-ar", str(SR), "-ac", "2", final_p], check=True)
     os.unlink(raw_p)
 
     timings = {
         "id": story["id"],
+        "schema_version": 2,
         "title": story["title"],
         "kicker": story.get("kicker", "IN THIS TOWN"),
         "premise": story.get("premise", ""),
         "cast": story["cast"],
-        "voice_engine": engine_used,
-        "voice_name": active_voice if engine_used == "edge-tts" else kokoro_voice,
+        "voice_engine": "kokoro" if engines_used == {"kokoro"} else "edge-tts",
+        "voice_name": sorted(voices_used)[0] if len(voices_used) == 1 else "multi-voice",
+        "voices_used": sorted(voices_used),
         "fps": fps,
         "duration": total_s,
         "total_frames": total_frames,
         "voice_coverage_pct": round(spoken / max(1, total_samples) * 100.0, 1),
         "word_count": len(all_words),
+        "shot_count": shot_count,
         "segments": seg_records,
         "words": all_words,
+        "amp": amp,
     }
     Path(os.path.join(args.out_dir, "timings.json")).write_text(json.dumps(timings, indent=2), encoding="utf-8")
+    Path(os.path.join(args.out_dir, "words.json")).write_text(json.dumps({
+        "fps": fps, "duration": total_s, "total_frames": total_frames,
+        "words": all_words, "amp": amp,
+    }, indent=2), encoding="utf-8")
     xfades = [[max(0, seg_records[i]["a"] - 6), seg_records[i]["a"] + 6] for i in range(1, len(seg_records)) if seg_records[i]["world"] != seg_records[i - 1]["world"] or seg_records[i]["light"] != seg_records[i - 1]["light"]]
-    Path(os.path.join(args.out_dir, "shots_qa.json")).write_text(json.dumps({"shots": [{"id": i + 1, "a": s["a"], "b": s["b"]} for i, s in enumerate(seg_records)], "xfade": xfades}, indent=2), encoding="utf-8")
-    Path(os.path.join(args.out_dir, "cues.md")).write_text("\n".join(cues) + f"\n\nDuration: {total_s:.2f}s ({total_frames}f @ {fps}fps)\n", encoding="utf-8")
-    print(f"DONE {final_p}: {total_s:.2f}s ({total_frames}f @ {fps}fps), {len(all_words)} words, engine={engine_used}")
+    shots_qa = {
+        "shots": [{"id": i + 1, "a": s["a"], "b": s["b"], "preset": s.get("shot_preset")} for i, s in enumerate(seg_records)],
+        "sub_shots": [sh for s in seg_records for sh in s.get("sub_shots", [])],
+        "xfade": xfades,
+    }
+    Path(os.path.join(args.out_dir, "shots_qa.json")).write_text(json.dumps(shots_qa, indent=2), encoding="utf-8")
+    Path(os.path.join(args.out_dir, "cues.md")).write_text("\n".join(cues) + f"\n\nDuration: {total_s:.2f}s ({total_frames}f @ {fps}fps), shots={shot_count}\n", encoding="utf-8")
+    print(f"DONE {final_p}: {total_s:.2f}s ({total_frames}f @ {fps}fps), {len(all_words)} words, {shot_count} shots, engines={sorted(engines_used)}, voices={sorted(voices_used)}")
 
 
 if __name__ == "__main__":

@@ -89,13 +89,19 @@ function buildPreviewShowcase() {
     { name: "15_harbor_snow", world: "harbor_street", light: "snowy", weather: "snow", scene: "harbor_wide", hero_prop: "lantern", partner_prop: "bread", text: "Snowy harbor lane" },
     { name: "16_harbor_pier", world: "harbor_street", light: "golden", weather: "clear", scene: "pier_boat", hero_action: "handover", hero_prop: "gift_box", partner_expr: "shock", text: "Pier boat & lighthouse" },
   ];
+  const words = [];
+  shots.forEach((s, i) => {
+    const toks = s.text.split(/\s+/).filter(Boolean);
+    const span = 0.62 / Math.max(1, toks.length);
+    toks.forEach((w, k) => words.push({ w, t0: i + 0.08 + k * span, t1: i + 0.08 + (k + 1) * span + 0.02, seg: i }));
+  });
   return {
     timings: {
       id: "preview_showcase", title: "Lantern Story Studio", kicker: "4 WORLDS PROOF",
       premise: "Showcase of all 4 textured worlds, storybook characters, plants, shadows & props.",
       cast, fps: 30, duration: 16, total_frames: 480,
       segments: shots.map((s, i) => ({ ...base, ...s, id: `p${i + 1}`, idx: i, start: i, end: i + 1 })),
-      words: [],
+      words,
     },
     shots: shots.map((s, i) => ({ ...base, ...s, id: `p${i + 1}`, idx: i })),
   };
@@ -108,6 +114,7 @@ async function run() {
   const shard = parseInt(arg("shard", "0"), 10);
   const shards = parseInt(arg("shards", "20"), 10);
   const outMp4 = arg("out", "");
+  const qaOut = arg("qa-out", "");
 
   const { server, url } = await startServer(distDir);
   const browser = await puppeteer.launch({
@@ -139,11 +146,14 @@ async function run() {
       fs.mkdirSync(previewDir, { recursive: true });
       const { timings, shots } = buildPreviewShowcase();
       await page.evaluate((t) => window.__studio.init(t), timings);
+      const framing = await page.evaluate(() => window.__studio.framingReport());
+      fs.writeFileSync(path.join(previewDir, "framing_qa.json"), JSON.stringify(framing, null, 2));
+      console.log(`PREVIEW FRAMING QA: ${(framing.violations || []).length} violations / ${framing.shots_checked} samples, occluders hidden=${framing.occluders_hidden}`);
       for (let i = 0; i < shots.length; i++) {
         const s = shots[i];
         const t0 = Date.now();
         const dataUrl = await page.evaluate((seg, idx) => {
-          window.__studio.renderStill(seg, 0.45, 3.2 + idx * 0.4, false);
+          window.__studio.renderStill(seg, 0.45, seg.start + 0.45, true);
           return document.getElementById("out").toDataURL("image/jpeg", 0.92);
         }, s, i);
         const buf = Buffer.from(dataUrl.split(",")[1], "base64");
@@ -182,6 +192,12 @@ async function run() {
 
     fs.mkdirSync(path.dirname(path.resolve(outMp4)), { recursive: true });
     await page.evaluate((t) => window.__studio.init(t), timings);
+    if (qaOut && shard === 0) {
+      const report = await page.evaluate(() => window.__studio.framingReport());
+      fs.mkdirSync(path.dirname(path.resolve(qaOut)), { recursive: true });
+      fs.writeFileSync(qaOut, JSON.stringify(report, null, 2));
+      console.log(`FRAMING QA -> ${qaOut} (${(report.violations || []).length} violations / ${report.shots_checked} samples)`);
+    }
 
     const ff = spawn("ffmpeg", [
       "-y", "-v", "error",
