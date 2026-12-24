@@ -137,7 +137,7 @@ async function run() {
     page.on("console", (m) => {
       if (m.type() === "error") console.error("[BROWSER ERROR]", m.text());
     });
-    page.on("pageerror", (e) => console.error("[PAGE ERROR]", e.message));
+    page.on("pageerror", (e) => console.error("[PAGE ERROR]", e.stack || e.message));
 
     await page.goto(url, { waitUntil: "networkidle0", timeout: 60000 });
     await page.waitForFunction(() => Boolean(window.__studio && window.__studio.ready), { timeout: 30000 });

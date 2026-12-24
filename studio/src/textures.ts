@@ -684,8 +684,9 @@ function createCloudTex(): THREE.CanvasTexture {
   }
   const sample = (g: number[][], gx: number, gy: number, u: number, v: number) => {
     const fx = u * gx, fy = v * gy;
-    const x0 = Math.floor(fx), y0 = Math.floor(fy);
-    const tx = fx - x0, ty = fy - y0;
+    const x0 = Math.min(gx - 1, Math.max(0, Math.floor(fx)));
+    const y0 = Math.min(gy - 1, Math.max(0, Math.floor(fy)));
+    const tx = Math.min(1, Math.max(0, fx - x0)), ty = Math.min(1, Math.max(0, fy - y0));
     const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
     const a = g[y0][x0], b = g[y0][x0 + 1], d = g[y0 + 1][x0], e = g[y0 + 1][x0 + 1];
     return (a * (1 - sx) + b * sx) * (1 - sy) + (d * (1 - sx) + e * sx) * sy;
