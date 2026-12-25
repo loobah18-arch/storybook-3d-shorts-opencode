@@ -398,10 +398,13 @@ export class StudioEngine {
     const savedVis = hidden.map((o) => o.visible);
     hidden.forEach((o) => (o.visible = false));
 
-    // Subtle character tint matching room/storm/golden/sunrise atmosphere
+    // Subtle character tint matching room/rain/storm/golden/sunrise atmosphere
+    const rain = seg.weather === "rain" && !world.indoor;
     const charTint =
       world.indoor
         ? "#ffe6c4"
+        : rain
+        ? "#c8d8ea"
         : seg.light === "storm"
         ? "#b4c6de"
         : seg.light === "dusk"
@@ -421,7 +424,7 @@ export class StudioEngine {
     if (plan.hero.visible) {
       this.heroRig.group.position.set(plan.hero.x, plan.hero.y, plan.hero.z);
       this.heroRig.update(
-        { action: heroAction, expr: seg.hero_expr, prop: seg.hero_prop, t, facing: plan.hero.facing, talking: heroTalking, mouthAmp: heroTalking ? speech.amp : 0, lightTint: charTint },
+        { action: heroAction, expr: seg.hero_expr, prop: seg.hero_prop, t, facing: plan.hero.facing, talking: heroTalking, mouthAmp: heroTalking ? speech.amp : 0, lightTint: charTint, rain },
         this.camera
       );
     }
@@ -430,7 +433,7 @@ export class StudioEngine {
     if (plan.partner.visible) {
       this.partnerRig.group.position.set(plan.partner.x, plan.partner.y, plan.partner.z);
       this.partnerRig.update(
-        { action: partnerAction, expr: seg.partner_expr, prop: seg.partner_prop, t, facing: plan.partner.facing, talking: partnerTalking, mouthAmp: partnerTalking ? speech.amp : 0, lightTint: charTint },
+        { action: partnerAction, expr: seg.partner_expr, prop: seg.partner_prop, t, facing: plan.partner.facing, talking: partnerTalking, mouthAmp: partnerTalking ? speech.amp : 0, lightTint: charTint, rain },
         this.camera
       );
     }
@@ -448,6 +451,7 @@ export class StudioEngine {
           talking: thirdTalking,
           mouthAmp: thirdTalking ? speech.amp : 0,
           lightTint: charTint,
+          rain,
         },
         this.camera
       );

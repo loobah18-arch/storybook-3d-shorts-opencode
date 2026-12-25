@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { LightId, WeatherId } from "./types";
 import { TextureLibrary, mulberry32 } from "./textures";
 
+// Warm interior lamp/window colour (~2400 K) contrasting cool rain exteriors.
+export const WARM_2400K = 0xffb066;
+
 export interface LightPreset {
   skyTop: number;
   skyMid: number;
@@ -337,12 +340,14 @@ export function createEnvironment(scene: THREE.Scene, tex: TextureLibrary): EnvR
     getPreset: (lightId: LightId) => LIGHT_PRESETS[lightId] || LIGHT_PRESETS.day,
     applyPreset(lightId, weather, t, flashBoost = 0) {
       const p = LIGHT_PRESETS[lightId] || LIGHT_PRESETS.day;
+      const rainy = weather === "rain";
       skyMat.uniforms.uTop.value.setHex(p.skyTop);
       skyMat.uniforms.uMid.value.setHex(p.skyMid);
       skyMat.uniforms.uHorizon.value.setHex(p.skyHorizon);
       skyMat.uniforms.uSunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
       skyMat.uniforms.uSunColor.value.setHex(p.sunColor);
-      skyMat.uniforms.uSunStrength.value = lightId === "storm" ? 0.12 : lightId === "snowy" ? 0.4 : 0.95;
+      // Overcast rain light: sun disc off, soft sky fill carries the scene.
+      skyMat.uniforms.uSunStrength.value = rainy ? 0.05 : lightId === "storm" ? 0.12 : lightId === "snowy" ? 0.4 : 0.95;
 
       // Keep fog tasteful so foreground/midground stay super sharp (never whiteout wash!)
       let fogD = p.fogDensity;
@@ -352,16 +357,16 @@ export function createEnvironment(scene: THREE.Scene, tex: TextureLibrary): EnvR
       fog.color.setHex(weather === "fog" ? 0xcad6df : p.fogColor);
       fog.density = fogD;
 
-      sunLight.color.setHex(flashBoost > 0.01 ? 0xdbeeff : p.sunColor);
-      sunLight.intensity = p.sunIntensity + flashBoost * 2.4;
+      sunLight.color.setHex(flashBoost > 0.01 ? 0xdbeeff : rainy ? 0xcfe0f2 : p.sunColor);
+      sunLight.intensity = (rainy ? p.sunIntensity * 0.08 : p.sunIntensity) + flashBoost * 2.8;
       sunLight.position.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]);
 
       hemiLight.color.setHex(p.hemiSky);
       hemiLight.groundColor.setHex(p.hemiGround);
-      hemiLight.intensity = p.hemiIntensity + flashBoost * 0.55;
+      hemiLight.intensity = p.hemiIntensity * (rainy ? 1.22 : 1.0) + flashBoost * 0.55;
 
       rimLight.color.setHex(p.rimColor);
-      rimLight.intensity = p.rimIntensity;
+      rimLight.intensity = p.rimIntensity * (rainy ? 0.55 : 1.0);
 
       for (const cm of cloudMats) {
         cm.color.setHex(p.cloudTint);
@@ -509,6 +514,256 @@ export function createReflectiveWater(
       mat.uniforms.uMid.value.setHex(preset.skyMid);
       mat.uniforms.uSunColor.value.setHex(preset.sunColor);
       mat.uniforms.uSunDir.value.set(preset.sunPos[0], preset.sunPos[1], preset.sunPos[2]).normalize();
+    },
+  };
+}
+
+// Organic low-ground puddle: wet-stone sky reflection, stretched warm light reflections and rain ripples.
+export function createPuddle(
+  width: number,
+  depth: number,
+  seed: number
+): { mesh: THREE.Mesh; update: (t: number, preset: LightPreset, wet?: number) => void } {
+  const geo = new THREE.PlaneGeometry(width, depth, 1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uWet: { value: 1 },
+      uSeed: { value: seed },
+      uSky: { value: new THREE.Color(0x86bce8) },
+      uDeep: { value: new THREE.Color(0x223344) },
+      uWarm: { value: new THREE.Color(WARM_2400K) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uWet;
+      uniform float uSeed;
+      uniform vec3 uSky;
+      uniform vec3 uDeep;
+      uniform vec3 uWarm;
+      varying vec2 vUv;
+      float hash21(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      void main() {
+        vec2 q = (vUv - 0.5) * 2.0;
+        // height < 0.1 ? water : stone — irregular low-ground waterline.
+        float wob = sin(q.x * 5.0 + uSeed) * 0.06 + sin(q.y * 6.0 + uSeed * 1.7) * 0.06
+                  + sin((q.x + q.y) * 9.0 + uSeed * 2.3) * 0.035;
+        float mask = smoothstep(0.98, 0.84, length(q * vec2(0.92, 1.0)) + wob);
+        if (mask < 0.01) discard;
+
+        float fres = 0.32 + 0.36 * smoothstep(0.0, 1.0, vUv.y);
+        vec3 col = mix(uDeep, uSky, fres);
+
+        // Stretched reflections: warm window/lamp columns smeared along the wet surface.
+        float tx1 = (q.x + 0.30 + sin(q.y * 3.0 + uSeed) * 0.04) / 0.17;
+        float tx2 = (q.x - 0.34 + sin(q.y * 2.4 + uSeed) * 0.04) / 0.12;
+        float sx1 = exp(-tx1 * tx1);
+        float sx2 = exp(-tx2 * tx2);
+        float sy = 0.55 + 0.45 * sin(q.y * 17.0 + uTime * 2.2 + uSeed);
+        float stretch = (sx1 * 0.75 + sx2 * 0.55) * smoothstep(-0.95, 0.85, q.y) * (0.72 + 0.28 * sy);
+        col += uWarm * stretch * 0.8 * uWet;
+
+        // Ripples: ring = sin(d - t) * fade, three cycling drops.
+        float ring = 0.0;
+        for (int i = 0; i < 3; i++) {
+          float fi = float(i);
+          float cyc = fract(uTime * 0.55 + hash21(vec2(uSeed, fi * 7.3)));
+          vec2 c = (vec2(hash21(vec2(fi + 1.7, uSeed)), hash21(vec2(fi + 4.1, uSeed + 3.0))) - 0.5) * 1.15;
+          float d = length(q - c);
+          float rad = cyc * 0.55;
+          float band = 1.0 - smoothstep(0.0, 0.07, abs(d - rad));
+          float wave = max(0.0, sin((d - rad) * 42.0 - uTime * 4.0)) * band;
+          ring += wave * (1.0 - cyc) * (1.0 - smoothstep(0.6, 0.95, d));
+        }
+        col += vec3(0.82, 0.92, 1.0) * ring * 0.85 * uWet;
+
+        gl_FragColor = vec4(col, mask * (0.55 + 0.4 * uWet));
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 1;
+
+  return {
+    mesh,
+    update(t, preset, wet = 1) {
+      mat.uniforms.uTime.value = t;
+      mat.uniforms.uWet.value = wet;
+      mat.uniforms.uSky.value.setHex(preset.skyMid).lerp(new THREE.Color(preset.skyHorizon), 0.35);
+      mat.uniforms.uDeep.value.setHex(preset.waterTint).multiplyScalar(0.45);
+    },
+  };
+}
+
+// Stretched wet-street reflections: long smeared warm lamp/window columns blurred along the ground.
+export function createWetSheen(
+  width: number,
+  depth: number,
+  lamps: [number, number, number][]
+): { mesh: THREE.Mesh; update: (t: number, preset: LightPreset, wet?: number) => void } {
+  const geo = new THREE.PlaneGeometry(width, depth, 1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const lampVecs = lamps.slice(0, 4).map(([x, z, s]) => new THREE.Vector3(x, z, s));
+  while (lampVecs.length < 4) lampVecs.push(new THREE.Vector3(0, 0, 0));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uWet: { value: 1 },
+      uSize: { value: new THREE.Vector2(width, depth) },
+      uWarm: { value: new THREE.Color(WARM_2400K) },
+      uCool: { value: new THREE.Color(0x86bce8) },
+      uLamps: { value: lampVecs },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uWet;
+      uniform vec2 uSize;
+      uniform vec3 uWarm;
+      uniform vec3 uCool;
+      uniform vec3 uLamps[4];
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv * uSize - uSize * 0.5;
+        vec3 col = vec3(0.0);
+        for (int i = 0; i < 4; i++) {
+          vec2 d = p - uLamps[i].xy;
+          float reach = smoothstep(-0.9, 0.25, d.y) * exp(-max(d.y, 0.0) * 0.17) * (1.0 - smoothstep(9.0, 17.0, d.y));
+          // blur.y = 14 * roughness: wider, softer blur further down the stretched tail.
+          float wid = 0.24 + max(d.y, 0.0) * 0.085;
+          float band = exp(-(d.x * d.x) / (wid * wid));
+          float breakup = 0.62 + 0.38 * sin(p.y * 16.0 + d.x * 8.0 + uTime * 1.7) * sin(p.x * 7.0 - uTime * 1.1 + float(i));
+          col += uWarm * uLamps[i].z * band * reach * max(0.0, breakup);
+        }
+        float sheen = 0.05 + 0.04 * sin(p.x * 2.7 + p.y * 1.9 + uTime * 0.7);
+        col += uCool * max(0.0, sheen);
+        gl_FragColor = vec4(col * uWet, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 1;
+
+  return {
+    mesh,
+    update(t, preset, wet = 1) {
+      mat.uniforms.uTime.value = t;
+      mat.uniforms.uWet.value = wet;
+      mat.uniforms.uCool.value.setHex(preset.skyMid).multiplyScalar(0.55);
+    },
+  };
+}
+
+// Fogged glass: condensation inside vs cold outside, hand-wiped heart and running droplet trails.
+export function createFoggedWindow(
+  width: number,
+  height: number,
+  seed: number,
+  heart = false
+): { mesh: THREE.Mesh; update: (t: number, wet: number) => void } {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uWet: { value: 0 },
+      uSeed: { value: seed },
+      uHeart: { value: heart ? 1 : 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uWet;
+      uniform float uSeed;
+      uniform float uHeart;
+      varying vec2 vUv;
+      float hash21(vec2 p) {
+        return fract(sin(dot(p, vec2(41.3, 289.1))) * 45758.5453);
+      }
+      void main() {
+        vec2 uv = vUv;
+        // Condensation fog: denser toward the cold window frame.
+        float n = sin(uv.x * 17.0 + uSeed) * sin(uv.y * 13.0 + uSeed * 2.1) * 0.25 + 0.5;
+        n += (sin(uv.y * 39.0 + uv.x * 7.0 + uSeed) * 0.5 + 0.5) * 0.2;
+        float edge = min(min(uv.x, 1.0 - uv.x) * 3.2, min(uv.y, 1.0 - uv.y) * 3.2);
+        float fog = (0.40 + 0.34 * n + 0.24 * (1.0 - smoothstep(0.0, 0.75, edge))) * uWet;
+
+        // Hand-wiped heart traced in the fog.
+        vec2 hq = (uv - vec2(0.5, 0.55)) * vec2(2.55, 2.2);
+        hq.y = -hq.y + 0.12;
+        float ha = hq.x * hq.x + hq.y * hq.y - 0.62;
+        float h = ha * ha * ha - hq.x * hq.x * hq.y * hq.y * hq.y;
+        float heart = (1.0 - smoothstep(-0.06, 0.10 + 0.03 * sin(uv.x * 70.0), h)) * uHeart;
+        fog *= 1.0 - heart * 0.92;
+
+        // Droplet trails eat the fog as drops run down the glass.
+        float trailClear = 0.0;
+        float headGlint = 0.0;
+        for (int i = 0; i < 6; i++) {
+          float fi = float(i);
+          float bx = 0.12 + 0.76 * hash21(vec2(fi + 3.1, uSeed));
+          float speed = 0.055 + 0.07 * hash21(vec2(fi + 9.4, uSeed + 1.0));
+          float ph = hash21(vec2(fi + 5.7, uSeed + 2.0));
+          float headY = 1.04 - fract(uTime * speed + ph) * 1.08;
+          float wob = sin(uv.y * 14.0 + fi * 2.1 + uSeed) * 0.025 + sin(uv.y * 31.0 + fi) * 0.008;
+          float tx = bx + wob;
+          float lineW = 0.014 + 0.010 * hash21(vec2(fi + 1.9, uSeed));
+          float channel = 1.0 - smoothstep(lineW * 0.6, lineW * 1.5, abs(uv.x - tx));
+          float above = smoothstep(headY - 0.015, headY + 0.025, uv.y);
+          float dry = exp(-max(uv.y - headY, 0.0) * 2.6);
+          trailClear += channel * above * dry * 0.45;
+          float hd = length(vec2((uv.x - tx) / (lineW * 1.9), (uv.y - headY) / 0.034));
+          headGlint += (1.0 - smoothstep(0.15, 1.0, hd)) * uWet;
+        }
+        fog *= 1.0 - clamp(trailClear, 0.0, 0.86);
+
+        float alpha = fog * 0.82 + clamp(headGlint, 0.0, 1.0) * 0.75;
+        if (alpha < 0.01) discard;
+        vec3 col = mix(vec3(0.80, 0.88, 0.94), vec3(1.0, 0.88, 0.70), 0.28 + 0.2 * n);
+        col = mix(col, vec3(1.0, 0.97, 0.9), clamp(headGlint, 0.0, 1.0));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
+
+  return {
+    mesh,
+    update(t, wet) {
+      mat.uniforms.uTime.value = t;
+      mat.uniforms.uWet.value = wet;
+      mesh.visible = wet > 0.02;
     },
   };
 }

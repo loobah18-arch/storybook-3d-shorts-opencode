@@ -1,7 +1,14 @@
 import * as THREE from "three";
 import { LightId, WeatherId, WorldId } from "./types";
 import { TextureLibrary, addInkOutline, fbm3, mulberry32 } from "./textures";
-import { LightPreset, createReflectiveWater } from "./environment";
+import {
+  LightPreset,
+  WARM_2400K,
+  createFoggedWindow,
+  createPuddle,
+  createReflectiveWater,
+  createWetSheen,
+} from "./environment";
 import {
   AnimatedFoliage,
   GrassInstance,
@@ -115,7 +122,7 @@ function makeHouse(
   const shutterMat = new THREE.MeshStandardMaterial({ color: seed % 2 === 0 ? 0x3f6958 : 0x6f3b32, roughness: 0.8 });
   const winMat = new THREE.MeshStandardMaterial({
     color: 0x6e8fa8,
-    emissive: 0xffba5c,
+    emissive: WARM_2400K,
     emissiveIntensity: 0.45,
     roughness: 0.22,
   });
@@ -160,6 +167,85 @@ function makeHouse(
   return g;
 }
 
+// Wet darkening: rain multiplies ground albedo by 0.45 and lowers roughness for a soaked sheen.
+function registerWet(mats: THREE.MeshStandardMaterial[], mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  mat.userData.wetBaseColor = mat.color.clone();
+  mat.userData.wetBaseRough = mat.roughness;
+  mats.push(mat);
+  return mat;
+}
+function applyWet(mats: THREE.MeshStandardMaterial[], wet: boolean) {
+  for (const m of mats) {
+    const base = m.userData.wetBaseColor as THREE.Color | undefined;
+    if (!base) continue;
+    if (wet) {
+      m.color.copy(base).multiplyScalar(0.45);
+      m.roughness = Math.min(m.roughness, 0.32);
+    } else {
+      m.color.copy(base);
+      m.roughness = (m.userData.wetBaseRough as number) ?? m.roughness;
+    }
+  }
+}
+
+// Rhythmic eave/awning drips: one drop every 0.8 s with a small ground ripple at impact.
+function makeDripLine(points: [number, number, number][]): { group: THREE.Group; update: (t: number, rainAmt: number) => void } {
+  const group = new THREE.Group();
+  const dropGeo = new THREE.SphereGeometry(0.032, 6, 6);
+  const ringGeo = new THREE.RingGeometry(0.06, 0.085, 14);
+  ringGeo.rotateX(-Math.PI / 2);
+  const drops: THREE.Mesh[] = [];
+  const rings: THREE.Mesh[] = [];
+  for (const [x, y, z] of points) {
+    const d = new THREE.Mesh(
+      dropGeo,
+      new THREE.MeshBasicMaterial({ color: 0xdff1ff, transparent: true, opacity: 0.9, depthWrite: false })
+    );
+    d.position.set(x, y, z);
+    d.visible = false;
+    group.add(d);
+    drops.push(d);
+    const r = new THREE.Mesh(
+      ringGeo,
+      new THREE.MeshBasicMaterial({ color: 0xdbeeff, transparent: true, opacity: 0.6, depthWrite: false })
+    );
+    r.position.set(x, 0.04, z);
+    r.visible = false;
+    group.add(r);
+    rings.push(r);
+  }
+  return {
+    group,
+    update(t, rainAmt) {
+      group.visible = rainAmt > 0.05;
+      if (!group.visible) return;
+      const period = 0.8;
+      const fallFrac = 0.72;
+      const fallTime = period * fallFrac;
+      for (let i = 0; i < points.length; i++) {
+        const [x, y, z] = points[i];
+        const cyc = (((t / period + i * 0.31) % 1) + 1) % 1;
+        const d = drops[i];
+        const r = rings[i];
+        if (cyc < fallFrac) {
+          const tt = (cyc / fallFrac) * fallTime;
+          d.visible = true;
+          d.position.set(x, Math.max(0.04, y * (1 - (tt / fallTime) ** 2)), z);
+          (d.material as THREE.MeshBasicMaterial).opacity = 0.9 * rainAmt;
+          r.visible = false;
+        } else {
+          d.visible = false;
+          const ru = (cyc - fallFrac) / (1 - fallFrac);
+          r.visible = true;
+          r.position.set(x, 0.04, z);
+          r.scale.setScalar(0.5 + ru * 2.4);
+          (r.material as THREE.MeshBasicMaterial).opacity = (1 - ru) * 0.6 * rainAmt;
+        }
+      }
+    },
+  };
+}
+
 function makeSmokePuffs(count: number, anchors: THREE.Vector3[]): { group: THREE.Group; update: (t: number) => void } {
   const group = new THREE.Group();
   const puffs: { m: THREE.Mesh; a: THREE.Vector3; off: number }[] = [];
@@ -195,28 +281,44 @@ function buildBridgeTown(tex: TextureLibrary): WorldHandle {
   const sway: AnimatedFoliage[] = [];
   const lamps: LampNode[] = [];
   const winMats: THREE.MeshStandardMaterial[] = [];
+  const wetMats: THREE.MeshStandardMaterial[] = [];
+  const fogPanes: { update: (t: number, wet: number) => void }[] = [];
   const smokeAnchors: THREE.Vector3[] = [];
 
   // Wooden suspension bridge deck spanning z=-14..14, width 6.8
-  const deckMat = new THREE.MeshStandardMaterial({
-    map: tex.woodDeck.map,
-    bumpMap: tex.woodDeck.bumpMap,
-    bumpScale: 0.08,
-    roughness: 0.78,
-  });
+  const deckMat = registerWet(
+    wetMats,
+    new THREE.MeshStandardMaterial({
+      map: tex.woodDeck.map,
+      bumpMap: tex.woodDeck.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.78,
+    })
+  );
   const deck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.42, 28), deckMat);
   deck.position.y = -0.21;
   deck.receiveShadow = true;
   addInkOutline(deck, 38, 0.24);
   root.add(deck);
 
-  // Glossy rain puddles on wooden deck
-  const puddle1 = createReflectiveWater(1.75, 2.3, tex, 0x5c7f99, 0.72);
-  puddle1.mesh.position.set(-1.3, 0.015, 4.2);
+  // Organic low-ground puddles: sky reflection, stretched warm reflections and ripples.
+  const puddle1 = createPuddle(2.2, 2.9, 11.0);
+  puddle1.mesh.position.set(-1.3, 0.02, 4.2);
   root.add(puddle1.mesh);
-  const puddle2 = createReflectiveWater(1.4, 1.9, tex, 0x5c7f99, 0.68);
-  puddle2.mesh.position.set(1.5, 0.015, -3.5);
+  const puddle2 = createPuddle(1.7, 2.2, 23.0);
+  puddle2.mesh.position.set(1.5, 0.02, -3.5);
   root.add(puddle2.mesh);
+  const puddle3 = createPuddle(1.5, 2.0, 37.0);
+  puddle3.mesh.position.set(0.4, 0.02, 10.2);
+  root.add(puddle3.mesh);
+  const deckSheen = createWetSheen(6.8, 28, [
+    [-2.65, 9, 0.9],
+    [2.65, -9, 0.85],
+    [-2.65, -3, 0.65],
+    [2.65, 3, 0.6],
+  ]);
+  deckSheen.mesh.position.set(0, 0.028, 0);
+  root.add(deckSheen.mesh);
 
   // Stone bridge railings & iron vertical hangers + catenary chains
   const stoneMat = new THREE.MeshStandardMaterial({
@@ -318,18 +420,24 @@ function buildBridgeTown(tex: TextureLibrary): WorldHandle {
   }
 
   // Cobblestone town embankments at north (z < -15) & south (z > 15)
-  const cobbleMat = new THREE.MeshStandardMaterial({
-    map: tex.cobble.map,
-    bumpMap: tex.cobble.bumpMap,
-    bumpScale: 0.08,
-    roughness: 0.74,
-  });
-  const grassMat = new THREE.MeshStandardMaterial({
-    map: tex.grass.map,
-    bumpMap: tex.grass.bumpMap,
-    bumpScale: 0.05,
-    roughness: 0.92,
-  });
+  const cobbleMat = registerWet(
+    wetMats,
+    new THREE.MeshStandardMaterial({
+      map: tex.cobble.map,
+      bumpMap: tex.cobble.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.74,
+    })
+  );
+  const grassMat = registerWet(
+    wetMats,
+    new THREE.MeshStandardMaterial({
+      map: tex.grass.map,
+      bumpMap: tex.grass.bumpMap,
+      bumpScale: 0.05,
+      roughness: 0.92,
+    })
+  );
   for (const sz of [-1, 1]) {
     const quay = new THREE.Mesh(new THREE.BoxGeometry(74, 4.4, 34), cobbleMat);
     quay.position.set(0, -2.2, sz * 31.2);
@@ -368,6 +476,16 @@ function buildBridgeTown(tex: TextureLibrary): WorldHandle {
     const a = smokeAnchors[smokeAnchors.length - 1];
     a.applyAxisAngle(new THREE.Vector3(0, 1, 0), ry).add(hs.position);
   });
+
+  // Fogged cottage panes facing the bridge: condensation, wiped heart and running droplet trails.
+  const bridgeFog1 = createFoggedWindow(0.9, 1.12, 5.0, true);
+  bridgeFog1.mesh.position.set(-11.34, 2.0, -17.96);
+  root.add(bridgeFog1.mesh);
+  fogPanes.push(bridgeFog1);
+  const bridgeFog2 = createFoggedWindow(0.9, 1.12, 8.0, false);
+  bridgeFog2.mesh.position.set(-7.66, 2.0, -17.96);
+  root.add(bridgeFog2.mesh);
+  fogPanes.push(bridgeFog2);
 
   // Park swing set on south-west lawn (x=-9.5, z=18.2 facing bridge/camera)
   const swingGroup = new THREE.Group();
@@ -518,10 +636,16 @@ function buildBridgeTown(tex: TextureLibrary): WorldHandle {
     id: "bridge_town",
     root,
     indoor: false,
-    update(t, light, _weather, preset) {
+    update(t, light, weather, preset) {
+      const wet = weather === "rain";
+      const wetAmt = wet ? 1 : 0.35;
       river.update(t, preset);
-      puddle1.update(t, preset);
-      puddle2.update(t, preset);
+      puddle1.update(t, preset, wetAmt);
+      puddle2.update(t, preset, wetAmt);
+      puddle3.update(t, preset, wetAmt);
+      deckSheen.update(t, preset, wet ? 1 : 0.18);
+      applyWet(wetMats, wet);
+      for (const fp of fogPanes) fp.update(t, wet ? 1 : 0);
       grassField.update(t);
       smoke.update(t);
       swingSeat.rotation.x = Math.sin(t * 2.2) * 0.28;
@@ -532,7 +656,7 @@ function buildBridgeTown(tex: TextureLibrary): WorldHandle {
       for (const s of sway) {
         s.node.rotation.z = s.baseRotZ + Math.sin(t * 1.45 + s.phase) * s.amp;
       }
-      for (const wm of winMats) wm.emissiveIntensity = preset.windowGlow;
+      for (const wm of winMats) wm.emissiveIntensity = preset.windowGlow * (wet ? 1.3 : 1);
       for (const lp of lamps) {
         const fl = 0.92 + 0.08 * Math.sin(t * 7.5 + lp.glassMat.id);
         lp.glassMat.emissiveIntensity = preset.lampGlow * fl;
@@ -547,25 +671,32 @@ function buildForestTrail(tex: TextureLibrary): WorldHandle {
   const root = new THREE.Group();
   const sway: AnimatedFoliage[] = [];
   const lamps: LampNode[] = [];
+  const wetMats: THREE.MeshStandardMaterial[] = [];
 
-  const meadowMat = new THREE.MeshStandardMaterial({
-    map: tex.grass.map,
-    bumpMap: tex.grass.bumpMap,
-    bumpScale: 0.08,
-    roughness: 0.94,
-  });
+  const meadowMat = registerWet(
+    wetMats,
+    new THREE.MeshStandardMaterial({
+      map: tex.grass.map,
+      bumpMap: tex.grass.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.94,
+    })
+  );
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(86, 86), meadowMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   root.add(ground);
 
   // Winding dirt & stepping-stone trail
-  const dirtMat = new THREE.MeshStandardMaterial({
-    map: tex.forestDirt.map,
-    bumpMap: tex.forestDirt.bumpMap,
-    bumpScale: 0.08,
-    roughness: 0.92,
-  });
+  const dirtMat = registerWet(
+    wetMats,
+    new THREE.MeshStandardMaterial({
+      map: tex.forestDirt.map,
+      bumpMap: tex.forestDirt.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.92,
+    })
+  );
   const pathPts: THREE.Vector3[] = [];
   for (let z = -22; z <= 22; z += 2) {
     pathPts.push(new THREE.Vector3(Math.sin(z * 0.14) * 1.9, 0.02, z));
@@ -585,6 +716,14 @@ function buildForestTrail(tex: TextureLibrary): WorldHandle {
   const pond = createReflectiveWater(8.8, 7.6, tex, 0x366f7d, 0.9);
   pond.mesh.position.set(5.4, 0.04, -2.5);
   root.add(pond.mesh);
+
+  // Rain-fed trail puddles in low ruts along the path.
+  const trailPuddle1 = createPuddle(1.5, 2.1, 71.0);
+  trailPuddle1.mesh.position.set(0.85, 0.032, 3.1);
+  root.add(trailPuddle1.mesh);
+  const trailPuddle2 = createPuddle(1.6, 2.3, 83.0);
+  trailPuddle2.mesh.position.set(-1.65, 0.032, -7.5);
+  root.add(trailPuddle2.mesh);
 
   // Boulders & ferns ringing pond
   const rng = mulberry32(2233);
@@ -692,8 +831,13 @@ function buildForestTrail(tex: TextureLibrary): WorldHandle {
     id: "forest_trail",
     root,
     indoor: false,
-    update(t, light, _weather, preset) {
+    update(t, light, weather, preset) {
+      const wet = weather === "rain";
+      const wetAmt = wet ? 1 : 0.15;
       pond.update(t, preset);
+      trailPuddle1.update(t, preset, wetAmt);
+      trailPuddle2.update(t, preset, wetAmt);
+      applyWet(wetMats, wet);
       grassField.update(t);
       for (const s of sway) {
         s.node.rotation.z = s.baseRotZ + Math.sin(t * 1.5 + s.phase) * s.amp;
@@ -791,6 +935,11 @@ function buildCozyRoom(tex: TextureLibrary): WorldHandle {
   const mH = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.08, 0.1), timberMat);
   mH.position.set(0, 3.15, -4.68);
   root.add(mV, mH);
+
+  // Rainy-day condensation on the arched window: hand-wiped heart + droplet trails.
+  const roomFog = createFoggedWindow(2.9, 2.32, 3.0, true);
+  roomFog.mesh.position.set(0, 3.15, -4.695);
+  root.add(roomFog.mesh);
 
   // Swaying linen curtains
   const curtainMat = new THREE.MeshStandardMaterial({ color: 0xf2e4cc, roughness: 0.92, side: THREE.DoubleSide });
@@ -925,6 +1074,7 @@ function buildCozyRoom(tex: TextureLibrary): WorldHandle {
       skyPaneMat.color.setHex(preset.skyMid);
       skyPaneMat.emissive.setHex(light === "storm" ? 0x3b4d66 : weather === "snow" ? 0xcad8ea : preset.skyHorizon);
       skyPaneMat.emissiveIntensity = light === "storm" ? 0.5 : 0.78;
+      roomFog.update(t, weather === "rain" ? 1 : 0);
       // Fireplace flicker
       const fl = 0.85 + 0.15 * Math.sin(t * 11.4) + 0.08 * Math.sin(t * 21.1);
       flame.scale.set(0.95 + Math.sin(t * 15) * 0.1, fl, 0.95 + Math.cos(t * 12) * 0.1);
@@ -944,25 +1094,44 @@ function buildHarborStreet(tex: TextureLibrary): WorldHandle {
   const sway: AnimatedFoliage[] = [];
   const lamps: LampNode[] = [];
   const winMats: THREE.MeshStandardMaterial[] = [];
+  const wetMats: THREE.MeshStandardMaterial[] = [];
+  const fogPanes: { update: (t: number, wet: number) => void }[] = [];
   const smokeAnchors: THREE.Vector3[] = [];
 
   // Wet reflective cobblestone waterfront street (x = -8..3.5, z = -22..22)
-  const cobbleMat = new THREE.MeshStandardMaterial({
-    map: tex.cobble.map,
-    bumpMap: tex.cobble.bumpMap,
-    bumpScale: 0.08,
-    roughness: 0.36,
-    metalness: 0.18,
-  });
+  const cobbleMat = registerWet(
+    wetMats,
+    new THREE.MeshStandardMaterial({
+      map: tex.cobble.map,
+      bumpMap: tex.cobble.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.36,
+      metalness: 0.18,
+    })
+  );
   const street = new THREE.Mesh(new THREE.BoxGeometry(13.5, 1.0, 46), cobbleMat);
   street.position.set(-3.2, -0.5, 0);
   street.receiveShadow = true;
   root.add(street);
 
-  // Thin reflective wet puddle sheen along curb
-  const puddle = createReflectiveWater(3.8, 12.0, tex, 0x526e84, 0.65);
-  puddle.mesh.position.set(1.2, 0.015, 1.0);
+  // Organic puddles in low spots along the curb + stretched warm reflections across the wet lane.
+  const puddle = createPuddle(3.4, 10.5, 41.0);
+  puddle.mesh.position.set(1.25, 0.02, 1.0);
   root.add(puddle.mesh);
+  const puddle2 = createPuddle(1.9, 2.8, 53.0);
+  puddle2.mesh.position.set(-2.0, 0.02, -6.4);
+  root.add(puddle2.mesh);
+  const puddle3 = createPuddle(1.7, 2.4, 67.0);
+  puddle3.mesh.position.set(-3.6, 0.02, 8.8);
+  root.add(puddle3.mesh);
+  const streetSheen = createWetSheen(12.2, 44, [
+    [4.55, -8, 0.85],
+    [4.55, 1.5, 1.1],
+    [4.55, 11, 0.85],
+    [-1.95, 3.3, 1.1],
+  ]);
+  streetSheen.mesh.position.set(-2.4, 0.028, 0);
+  root.add(streetSheen.mesh);
 
   // Sea wall curb & mooring bollards
   const stoneMat = new THREE.MeshStandardMaterial({ map: tex.stoneBlock.map, bumpMap: tex.stoneBlock.bumpMap, bumpScale: 0.07, roughness: 0.88 });
@@ -1009,6 +1178,41 @@ function buildHarborStreet(tex: TextureLibrary): WorldHandle {
     const a = smokeAnchors[smokeAnchors.length - 1];
     a.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2).add(hs.position);
   }
+
+  // Harbour café frontage: warm 2400 K windows fogged with condensation and a hand-wiped heart.
+  const cafeFog1 = createFoggedWindow(0.92, 1.14, 4.0, true);
+  cafeFog1.mesh.position.set(-4.37, 2.0, 1.53);
+  cafeFog1.mesh.rotation.y = Math.PI / 2;
+  root.add(cafeFog1.mesh);
+  fogPanes.push(cafeFog1);
+  const cafeFog2 = createFoggedWindow(0.92, 1.14, 9.0, false);
+  cafeFog2.mesh.position.set(-4.37, 2.0, 5.07);
+  cafeFog2.mesh.rotation.y = Math.PI / 2;
+  root.add(cafeFog2.mesh);
+  fogPanes.push(cafeFog2);
+  const awning = new THREE.Mesh(
+    new THREE.BoxGeometry(1.15, 0.09, 5.4),
+    new THREE.MeshStandardMaterial({ color: 0x7d2f2a, roughness: 0.82 })
+  );
+  awning.position.set(-3.95, 3.35, 3.3);
+  awning.rotation.z = -0.12;
+  awning.castShadow = true;
+  addInkOutline(awning, 35, 0.25);
+  root.add(awning);
+  const cafeLight = new THREE.PointLight(WARM_2400K, 1.2, 8, 1.8);
+  cafeLight.position.set(-3.7, 2.2, 3.3);
+  root.add(cafeLight);
+  // Rhythmic awning drips every 0.8 s onto the wet cobbles.
+  const cafeDrips = makeDripLine([
+    [-3.42, 3.27, 0.9],
+    [-3.42, 3.27, 1.7],
+    [-3.42, 3.27, 2.5],
+    [-3.42, 3.27, 3.4],
+    [-3.42, 3.27, 4.3],
+    [-3.42, 3.27, 5.2],
+    [-3.42, 3.27, 5.8],
+  ]);
+  root.add(cafeDrips.group);
 
   // Crates, barrels, harbor sign, wrought-iron lamps
   const c1 = makeCrate(tex, 0.68);
@@ -1140,8 +1344,17 @@ function buildHarborStreet(tex: TextureLibrary): WorldHandle {
     root,
     indoor: false,
     update(t, light, weather, preset) {
+      const wet = weather === "rain";
+      const wetAmt = wet ? 1 : 0.35;
       bay.update(t, preset);
-      puddle.update(t, preset);
+      puddle.update(t, preset, wetAmt);
+      puddle2.update(t, preset, wetAmt);
+      puddle3.update(t, preset, wetAmt);
+      streetSheen.update(t, preset, wet ? 1 : 0.2);
+      applyWet(wetMats, wet);
+      for (const fp of fogPanes) fp.update(t, wet ? 1 : 0);
+      cafeDrips.update(t, wet ? 1 : 0);
+      cafeLight.intensity = wet ? 2.8 : 1.2;
       smoke.update(t);
       boat.position.y = -0.78 + Math.sin(t * 1.6) * 0.08;
       boat.rotation.z = Math.sin(t * 1.2) * 0.04;
@@ -1149,7 +1362,7 @@ function buildHarborStreet(tex: TextureLibrary): WorldHandle {
       lanternGlowMat.opacity = 0.6 + 0.16 * Math.sin(t * 2.4);
       snowGroup.visible = weather === "snow" || light === "snowy";
       for (const s of sway) s.node.rotation.z = s.baseRotZ + Math.sin(t * 1.6 + s.phase) * s.amp;
-      for (const wm of winMats) wm.emissiveIntensity = Math.max(0.4, preset.windowGlow);
+      for (const wm of winMats) wm.emissiveIntensity = Math.max(0.4, preset.windowGlow) * (wet ? 1.3 : 1);
       for (const lp of lamps) {
         const fl = 0.92 + 0.08 * Math.sin(t * 7.8 + lp.glassMat.id);
         lp.glassMat.emissiveIntensity = Math.max(0.35, preset.lampGlow * fl);

@@ -12,6 +12,7 @@ export interface PoseInput {
   mouthAmp?: number;
   blinkPhase?: number;
   lightTint?: string;
+  rain?: boolean;
 }
 
 const CW = 512;
@@ -125,7 +126,7 @@ function drawHand(ctx: CanvasRenderingContext2D, x: number, y: number, skin: str
   ctx.restore();
 }
 
-function drawProp(ctx: CanvasRenderingContext2D, prop: PropId, x: number, y: number, t: number, scale: number, isOpen = true) {
+function drawProp(ctx: CanvasRenderingContext2D, prop: PropId, x: number, y: number, t: number, scale: number, isOpen = true, rain = false) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
@@ -180,27 +181,31 @@ function drawProp(ctx: CanvasRenderingContext2D, prop: PropId, x: number, y: num
     }
     case "umbrella": {
       if (isOpen) {
+        // Wet cloth has 3x mass: canopy sags heavy and handles droop slowly in rain.
+        const wet = rain ? 1 : 0;
+        const sag = wet * (7 + Math.sin(t * 1.9) * 1.6);
+        ctx.rotate(wet * (0.035 + Math.sin(t * 1.4) * 0.02));
         // Pole
         ctx.strokeStyle = "#4d3524";
         ctx.lineWidth = 7;
         ctx.beginPath();
         ctx.moveTo(0, 12);
-        ctx.lineTo(0, -148);
+        ctx.lineTo(0, -148 + sag * 0.4);
         ctx.stroke();
         // Hook handle
         ctx.beginPath();
         ctx.arc(-8, 12, 8, 0, Math.PI);
         ctx.stroke();
-        // Arched red canopy
+        // Arched red canopy (drooping weighted scallops when soaked)
         ctx.fillStyle = "#c93838";
         ctx.strokeStyle = ink;
         ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.moveTo(-116, -110);
-        ctx.quadraticCurveTo(0, -220, 116, -110);
-        ctx.quadraticCurveTo(78, -124, 38, -110);
-        ctx.quadraticCurveTo(0, -126, -38, -110);
-        ctx.quadraticCurveTo(-78, -124, -116, -110);
+        ctx.moveTo(-116, -110 + sag);
+        ctx.quadraticCurveTo(0, -220 + sag * 0.5, 116, -110 + sag);
+        ctx.quadraticCurveTo(78, -124 + sag * 1.2, 38, -110 + sag * 1.25);
+        ctx.quadraticCurveTo(0, -126 + sag * 1.35, -38, -110 + sag * 1.25);
+        ctx.quadraticCurveTo(-78, -124 + sag * 1.2, -116, -110 + sag);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
@@ -208,9 +213,26 @@ function drawProp(ctx: CanvasRenderingContext2D, prop: PropId, x: number, y: num
         ctx.strokeStyle = "rgba(255,215,205,0.45)";
         ctx.lineWidth = 3.5;
         ctx.beginPath();
-        ctx.moveTo(0, -162);
-        ctx.quadraticCurveTo(-48, -145, -76, -116);
+        ctx.moveTo(0, -162 + sag * 0.3);
+        ctx.quadraticCurveTo(-48, -145 + sag * 0.6, -76, -116 + sag);
         ctx.stroke();
+        if (rain) {
+          // Rhythmic rim drips every ~0.8 s: tick, tick.
+          ctx.fillStyle = "rgba(222,240,255,0.9)";
+          ctx.strokeStyle = "rgba(180,215,245,0.8)";
+          ctx.lineWidth = 2;
+          for (let d = 0; d < 3; d++) {
+            const ph = ((t / 0.8 + d * 0.34) % 1 + 1) % 1;
+            const dy = -106 + sag + ph * 120;
+            const dx = -86 + d * 84;
+            ctx.globalAlpha = Math.max(0, 1 - ph) * 0.9;
+            ctx.beginPath();
+            ctx.ellipse(dx, dy, 4.2, 7.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
       }
       break;
     }
@@ -849,6 +871,7 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   ctx.save();
 
   const { expr, prop, t, facing = 1, talking = false, mouthAmp = 0, blinkPhase = 0 } = pose;
+  const rain = !!pose.rain;
   const baseAction = pose.action;
   const action: ActionId =
     baseAction === "run_urgent" ? "run" :
@@ -1057,9 +1080,10 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
     armR = { elbX: torsoW * 0.72, elbY: -torsoH * 0.9, handX: torsoW * 0.82, handY: -torsoH - 58 };
   }
 
-  // If holding umbrella, lift right arm nicely so red canopy sits above head!
+  // If holding umbrella, lift right arm nicely so red canopy sits above head (heavier slow sway in rain)!
   if (prop === "umbrella" && action !== "handover") {
-    armR = { elbX: torsoW * 0.64, elbY: -torsoH * 0.98, handX: torsoW * 0.6, handY: -torsoH * 1.48 };
+    const heavy = rain ? 4 + Math.sin(t * 1.5) * 2.5 : 0;
+    armR = { elbX: torsoW * 0.64, elbY: -torsoH * 0.98 + heavy * 0.4, handX: torsoW * 0.6, handY: -torsoH * 1.48 + heavy };
   } else if (prop && (action === "idle" || action === "walk" || action === "run")) {
     armR = { elbX: torsoW * 0.62, elbY: -torsoH * 0.45, handX: torsoW * 0.72, handY: -torsoH * 0.48 };
   }
@@ -1093,10 +1117,11 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
     }
   }
 
-  // 2) Flowing coat-tail / scarf tail behind torso
+  // 2) Flowing coat-tail / scarf tail behind torso (rain: cloth.mass *= 3, hangs heavier and slower)
   if (look.scarfTail) {
-    const scarfSpeed = action === "run" ? 10.5 : action === "walk" ? 6.8 : 3.4;
-    const sway = Math.sin(t * scarfSpeed) * (action === "run" ? 22 : 16) + (action === "run" ? -34 : 0);
+    const mass = rain ? 3 : 1;
+    const scarfSpeed = (action === "run" ? 10.5 : action === "walk" ? 6.8 : 3.4) / mass;
+    const sway = Math.sin(t * scarfSpeed) * ((action === "run" ? 22 : 16) / (1 + (mass - 1) * 0.35)) + (action === "run" ? -34 : 0) + (rain ? -6 : 0);
     ctx.fillStyle = look.scarf || look.accent;
     ctx.strokeStyle = ink;
     ctx.lineWidth = 4.2;
@@ -1247,7 +1272,7 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   drawLimb(ctx, torsoW * 0.42, -torsoH + 28, armR.elbX, armR.elbY, armR.handX, armR.handY, 24, 19, look.coat, ink);
   drawHand(ctx, armR.handX, armR.handY, look.skin, 1.0);
   if (prop) {
-    drawProp(ctx, prop, armR.handX + (facing >= 0 ? 4 : -4), armR.handY, t, prop === "umbrella" ? 0.95 : 1.08);
+    drawProp(ctx, prop, armR.handX + (facing >= 0 ? 4 : -4), armR.handY, t, prop === "umbrella" ? 0.95 : 1.08, true, rain);
   }
 
   ctx.restore();
@@ -1326,7 +1351,7 @@ export class CharacterRig {
     // Quantize to ~30fps key to avoid redundant redraws on paused frames
     const qT = Math.round(pose.t * 30) / 30;
     const ampQ = Math.round((pose.mouthAmp || 0) * 8);
-    const key = `${this.look.name}|${pose.action}|${pose.expr}|${pose.prop}|${pose.facing}|${pose.talking}|${ampQ}|${qT}`;
+    const key = `${this.look.name}|${pose.action}|${pose.expr}|${pose.prop}|${pose.facing}|${pose.talking}|${ampQ}|${pose.rain ? 1 : 0}|${qT}`;
     if (key !== this.lastKey) {
       drawCharacter(this.ctx, this.look, { ...pose, t: qT, blinkPhase: this.blinkPhase });
       this.texture.needsUpdate = true;

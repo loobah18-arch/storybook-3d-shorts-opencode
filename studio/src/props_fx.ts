@@ -668,6 +668,9 @@ class ParticleCloud {
         uShape: { value: opts.shape },
         uPixelScale: { value: 1900 },
         uTint: { value: new THREE.Color(0xffffff) },
+        uFocus: { value: new THREE.Vector3(0, 1.8, 0) },
+        uBack: { value: 0 },
+        uWarm: { value: new THREE.Color(0xffc07a) },
       },
       vertexShader: `
         attribute float aSize;
@@ -677,17 +680,30 @@ class ParticleCloud {
         uniform float uShape;
         uniform float uPixelScale;
         uniform vec3 uTint;
+        uniform vec3 uFocus;
+        uniform float uBack;
+        uniform vec3 uWarm;
         varying vec3 vColor;
         varying float vPhase;
         varying float vAlpha;
         void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vec4 mv = viewMatrix * wp;
           gl_Position = projectionMatrix * mv;
+          float lampGlow = 0.0;
+          if (uBack > 0.5) {
+            float dxz = distance(wp.xz, uFocus.xz);
+            float vy = (wp.y - 2.2) / 2.6;
+            float vert = exp(-vy * vy);
+            lampGlow = exp(-dxz * 0.24) * (0.35 + 0.65 * vert);
+          }
+          float back = mix(1.0, 0.16 + 1.85 * lampGlow, step(0.5, uBack));
           float twinkle = uShape > 3.5 ? (0.55 + 0.45 * sin(uTime * 2.6 + aPhase * 6.2831)) : 1.0;
-          vAlpha = twinkle;
+          vAlpha = twinkle * back;
           float maxSize = (uShape > 0.5 && uShape < 1.5) ? 190.0 : 120.0;
           gl_PointSize = clamp(aSize * uPixelScale / max(0.6, -mv.z), 1.0, maxSize);
           vColor = aColor * uTint;
+          if (uBack > 0.5) vColor = mix(vColor, uWarm, clamp(lampGlow * 1.15, 0.0, 0.85));
           vPhase = aPhase * 6.2831 + uTime * ((uShape > 1.5 && uShape < 2.5) ? 1.8 : 0.0);
         }
       `,
@@ -750,6 +766,14 @@ class ParticleCloud {
     this.mat.uniforms.uTint.value.setHex(hex);
   }
 
+  setFocus(x: number, y: number, z: number) {
+    this.mat.uniforms.uFocus.value.set(x, y, z);
+  }
+
+  setBack(v: number) {
+    this.mat.uniforms.uBack.value = v;
+  }
+
   commit(t: number) {
     this.mat.uniforms.uTime.value = t;
     this.posAttr.needsUpdate = true;
@@ -760,6 +784,7 @@ export class FxSystem {
   readonly group: THREE.Group;
   private rainGroup: THREE.Group;
   private rainCloud: ParticleCloud;
+  private crownCloud: ParticleCloud;
   private splashRings: THREE.Mesh[] = [];
   private snowCloud: ParticleCloud;
   private petalGroup: THREE.Group;
@@ -787,29 +812,69 @@ export class FxSystem {
       });
     }
 
-    // Rain: 900 GPU streaks in one draw call + ground splash rings.
+    // Rain: 900 GPU streaks backlit by lamps + ripples, splash crowns and timed drips.
     this.rainGroup = new THREE.Group();
     this.rainCloud = new ParticleCloud({
       count: 900,
       shape: 1,
       blending: THREE.NormalBlending,
-      opacity: 0.62,
+      opacity: 0.82,
       colors: [0xbdd8f5, 0xd7e8ff, 0xa9c8ea],
       sizeRange: [0.2, 0.34],
       seed: 310,
     });
+    this.rainCloud.setBack(1);
     this.rainGroup.add(this.rainCloud.points);
-    const ringGeo = new THREE.RingGeometry(0.08, 0.12, 14);
+    const ringGeo = new THREE.PlaneGeometry(1, 1);
     ringGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 24; i++) {
-      const rm = new THREE.Mesh(
-        ringGeo,
-        new THREE.MeshBasicMaterial({ color: 0xdbeeff, transparent: true, opacity: 0.55, depthWrite: false })
-      );
+      const ringMat = new THREE.ShaderMaterial({
+        uniforms: { uCycle: { value: 0 } },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uCycle;
+          varying vec2 vUv;
+          void main() {
+            float d = length(vUv - 0.5) * 2.0;
+            float fade = clamp(1.0 - uCycle, 0.0, 1.0);
+            float rings = 0.0;
+            for (int k = 0; k < 2; k++) {
+              float rr = 0.5 + float(k) * 0.26;
+              float band = 1.0 - smoothstep(0.0, 0.15, abs(d - rr));
+              // ring = sin(d - t) * fade
+              rings += max(0.0, sin(d * 28.0 - uCycle * 20.0)) * band;
+            }
+            float a = rings * fade * fade * (1.0 - smoothstep(0.72, 1.0, d)) * 0.85;
+            if (a < 0.01) discard;
+            gl_FragColor = vec4(0.86, 0.94, 1.0, a);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const rm = new THREE.Mesh(ringGeo, ringMat);
       rm.position.y = 0.03;
       this.rainGroup.add(rm);
       this.splashRings.push(rm);
     }
+    // Splash crowns: 8 tiny droplets erupting per raindrop impact.
+    this.crownCloud = new ParticleCloud({
+      count: 24 * 8,
+      shape: 0,
+      blending: THREE.NormalBlending,
+      opacity: 0.9,
+      colors: [0xe6f4ff, 0xffffff, 0xcfe6ff],
+      sizeRange: [0.055, 0.095],
+      seed: 316,
+    });
+    this.rainGroup.add(this.crownCloud.points);
     this.group.add(this.rainGroup);
 
     // Dense soft round bokeh snowflakes.
@@ -917,15 +982,30 @@ export class FxSystem {
         const y = 13.5 - ((t * 16.5 * s.sp + s.y) % 13.5);
         this.rainCloud.setPos(i, center.x + s.x * 0.78 + ((t * 2.9 + s.ph) % 3.4) - 1.7, y, center.z + s.z * 0.78);
       }
+      this.rainCloud.setFocus(center.x, 1.8, center.z);
       this.rainCloud.commit(t);
       for (let i = 0; i < this.splashRings.length; i++) {
         const s = this.seeds[i];
-        const cyc = (t * 2.1 + s.ph) % 1.0;
+        const cyc = (((t * 2.1 + s.ph) % 1.0) + 1.0) % 1.0;
+        const sx = center.x + s.x * 0.45;
+        const sz = center.z + s.z * 0.45;
         const rm = this.splashRings[i];
-        rm.position.set(center.x + s.x * 0.45, center.y + 0.035, center.z + s.z * 0.45);
-        rm.scale.setScalar(0.5 + cyc * 3.2);
-        (rm.material as THREE.MeshBasicMaterial).opacity = (1 - cyc) * 0.55;
+        rm.position.set(sx, center.y + 0.035, sz);
+        rm.scale.setScalar(0.85 + cyc * 2.3);
+        (rm.material as THREE.ShaderMaterial).uniforms.uCycle.value = cyc;
+        for (let j = 0; j < 8; j++) {
+          const idx = i * 8 + j;
+          if (cyc < 0.72) {
+            const a = (j / 8) * Math.PI * 2 + s.ph;
+            const r = 0.035 + 0.42 * Math.pow(cyc / 0.72, 0.6);
+            const h = 1.55 * cyc * (1.0 - cyc) + 0.02;
+            this.crownCloud.setPos(idx, sx + Math.cos(a) * r, center.y + 0.04 + h, sz + Math.sin(a) * r);
+          } else {
+            this.crownCloud.setPos(idx, 0, -60, 0);
+          }
+        }
       }
+      this.crownCloud.commit(t);
     }
 
     this.snowCloud.points.visible = !indoor && weather === "snow";
