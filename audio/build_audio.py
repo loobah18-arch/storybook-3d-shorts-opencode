@@ -255,7 +255,7 @@ def seg_voice_plan(story: dict, seg: dict):
 
 
 QUOTE_PAT = re.compile(r'"[^"]{1,400}"|“[^”]{1,400}”')
-SPEECH_VERB = r"(?:said|asked|whispered|shouted|murmured|replied|called|answered|told|laughed|cried|yelled|snapped|added|saying|muttered|breathed|exclaiming|exclaimed|calling)"
+SPEECH_VERB = r"(?:said|says|asked|asks|whispered|whispers|shouted|shouts|murmured|murmurs|replied|replies|called|calls|answered|answers|told|tells|laughed|laughs|cried|cries|yelled|yells|snapped|snaps|added|adds|teased|teases|sighed|sighs|saying|muttered|mutters|breathed|exclaiming|exclaimed|calling)"
 FIRST_PERSON_ATTR = re.compile(r"\bi\s+" + SPEECH_VERB + r"\b")
 
 

@@ -124,6 +124,15 @@ LITERARY_PATTERNS = [
     r"\bfeeling the sting of\b",
     r"\ba splatter of red\b",
     r"\bheart thudding\b",
+    r"\bfelt (?:the )?peace settle\b",
+    r"\bspill(?:ing|ed)? (?:gold|pink|orange)\b",
+    r"\beyes widening\b",
+    r"\bthe weight of the\b",
+    r"\bsting of (?:my|the)\b",
+    r"\bheart heavy\b",
+    r"\bheart steady\b",
+    r"\bbreath ragged\b",
+    r"\bvow(?:ed|s)? to\b",
 ]
 
 # Outline/prompt language that makes narration sound like a beat sheet instead of a person talking.
@@ -391,7 +400,7 @@ def prose_prompts(
     cast_cue = " | ".join(f"{nm}:{gd}" for nm, gd in cast)
     hero_name, partner_name, third_name = cast[0][0], cast[1][0], cast[2][0]
     system = (
-        "You are a modern, natural spoken-word storyteller — sound like a real friend telling a wild little story out loud on a voice note or short video, NOT like a narrator reading a book — think fast, funny, casual spoken-word with zero bookish narration. "
+        "You are a modern, natural spoken-word storyteller — sound like a real friend telling a wild little story out loud on a voice note or short video, NOT like a narrator reading a book — fast, funny, casual, present-tense spoken-word with zero bookish narration. "
         "Write ONE original, heartfelt 22-beat story in STRICT FIRST-PERSON POV (360-520 words, minimum 320 words, about 2-2.5 minutes spoken) "
         "in casual modern American English, like a real person talking across the table about something that actually happened — not a synopsis, not an outline, not a prompt, not literary narration.\n"
         "OUTPUT FORMAT (NO JSON, NO MARKDOWN, NO BULLETS):\n"
@@ -405,19 +414,20 @@ def prose_prompts(
         "13-15 warm memory (dusk) | 16-19 storm & brave act (storm) | 20-22 resolution (sunrise).\n"
         "1. ...\n...\n22. <quiet warm first-person ending in the sunrise; never address the viewer as 'you'>\n\n"
         "MODERN SPOKEN VOICE (most important — this is read aloud by TTS):\n"
+        "- WRITE IN THE PRESENT TENSE, like it is happening right now while I'm telling a friend: 'So I'm standing on the bridge, rain is pouring, and I'm holding this tiny brass key.' Use present-tense verbs for me and everyone (I grab, she laughs, we run, it's pouring). Do NOT write past-tense book narration ('I shuffled', 'I pulled', 'I watched', 'I felt', 'I recalled', 'I pictured', 'I realized').\n"
         "- NO literary narration. It must sound like modern everyday speech, not a storybook being read. No 'behold', 'amidst', 'whilst', 'little did I know', 'in that moment', 'a tapestry of', 'my heart swelled', 'to my utter astonishment', 'as if the universe', 'cascading', 'silhouette', 'ever so', 'naught'.\n"
-        "- Talk like a real person now: start some beats with natural spoken openers ('Look,', 'So,', 'Honestly,', 'Okay, so', 'Here's the thing,', 'And then,', 'I swear,', 'Turns out,', 'The thing is,'). Use contractions everywhere (I'm, didn't, couldn't, she's, that's, I'd). Mix short punchy sentences and fragments ('Total disaster.', 'Not even close.', 'Big mistake.'). Little rhetorical questions answered by me are great ('Was I nervous? Obviously.').\n"
-        "- Keep it moving forward in the moment — conversational past tense with occasional present-tense 'So I'm standing there...' is perfect. No fancy literary descriptions; just what I actually did, said, saw and felt, with small specific human details and little jokes.\n"
-        "- NO metaphors, similes or poetic images ('fog hugged my shoulders', 'the first light kissed the river', 'like the lantern's glow', 'like a dream', 'the day began anew'). Say it plain and spoken: 'the fog was everywhere', 'the sun came up', 'my lantern flickered'. No 'felt the bond grow stronger', 'a moment of peace', 'the sting of embarrassment', no 'realizing...' life lessons, no neat moral wrap-ups. End on a plain, warm, spoken line like a real person would say.\n"
-        "- GOOD modern spoken beat: 'So I grabbed my red umbrella, popped it open, and stepped right into the rain. Big mistake? Maybe. But I had somewhere to be.' "
-        "GOOD: 'I met Tessa by the harbor, and she just looked at me. \"You forgot your keys again, didn't you?\"' "
-        "BAD: 'I felt the sun kiss the river, my heart steady, and the day began anew.' BAD: 'I felt the bond grow stronger.'\n"
-        "- Read-it-out-loud test: if a line sounds like a book being narrated, rewrite it the way you'd actually say it to a friend. Short, clear, casual, in-the-moment.\n"
+        "- Talk like a real person now: start some beats with natural spoken openers ('Look,', 'So,', 'Honestly,', 'Okay, so', 'Here's the thing,', 'And then,', 'I swear,', 'Turns out,', 'The thing is,'). Use contractions everywhere (I'm, didn't, couldn't, she's, that's, I'd). Mix short punchy sentences and fragments ('Total disaster.', 'Not even close.', 'Big mistake.'). Little rhetorical questions answered by me are great ('Am I nervous? Obviously.').\n"
+        "- Show it live in the moment, not as a summary: 'My hands are shaking. I hand Sasha the letter and she just stares at it.' No summary lines like 'feeling the calm settle' or 'a moment of peace'.\n"
+        "- NO metaphors, similes or poetic images ('fog hugged my shoulders', 'the first light kissed the river', 'sunrise spilling gold', 'felt peace settle like a soft blanket', 'eyes widening as she read the inked words', 'the weight of the cream paper', 'like the lantern's glow', 'like a dream', 'the day began anew'). Say it plain and spoken: 'the fog is everywhere', 'the sun comes up', 'my lantern flickers'. No 'felt the bond grow stronger', 'the sting of my own mistake', no 'realizing...' life lessons, no neat moral wrap-ups. End on a plain, warm, spoken line like a real person would say.\n"
+        "- GOOD modern spoken beats: 'So I grab my red umbrella, pop it open, and step right into the rain. Big mistake? Maybe. But I've got somewhere to be.' "
+        "GOOD: 'I meet Tessa by the harbor and she just looks at me. \"You forgot your keys again, didn't you?\"' "
+        "BAD: 'I shuffled into the cozy room, slipped on my slippers, and poured tea while the rain drummed on the arched window.' BAD: 'I felt the sun kiss the river, my heart steady, and the day began anew.'\n"
+        "- Read-it-out-loud test: if a line sounds like a book being narrated, rewrite it the way you'd actually say it to a friend. Short, clear, casual, present-tense, in-the-moment.\n"
         "- Show it, don't label or summarize it. BAD: 'I introduce myself to Mara at the cozy room, a warm hearth crackling beside my teacup.' BAD: 'She tells me her quirk: she carries a small brass bell.' "
         "GOOD: 'So I finally told Mara my name by the hearth, and she laughed because she'd already guessed it from my muddy boots.' "
         "GOOD: 'Then Mara pulled this tiny brass bell out of her coat. \"My grandma rang this when I got lost,\" she said.'\n"
         "- DIALOGUE: include at least three short quoted lines (double quotes, under 14 words) spoken by "
-        f"{partner_name} or {third_name}, each attributed by name right next to the speech verb (e.g. {partner_name} laughed, \"You always steal the first sip.\" or \"Relax,\" {third_name} said.). "
+        f"{partner_name} or {third_name}, each attributed by name right next to the speech verb in present or past tense (e.g. {partner_name} laughs, \"You always steal the first sip.\" or \"Relax,\" {third_name} says.). I can also say a short line tagged with I say / I whisper. "
         "Never let another character narrate. Keep each beat filmable in one camera setup.\n"
         "- NEVER use outline or prompt words: 'introduce myself', 'my partner', 'her quirk', 'main prop', 'signature weather', 'premise', 'act arc', 'this story'. "
         "No preachy moral or 'dear friend, remember...' ending, no purple prose, no clichés.\n\n"
@@ -523,7 +533,7 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     joined = " ".join([title, premise] + beats).lower()
     first_person_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|my|me|mine|we|we're|we've|we'd|we'll|our|ours|us)\b", re.I)
     active_narrator_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|we|we're|we've|we'd|we'll)\b", re.I)
-    verb = r"(?:said|asked|whispered|shouted|murmured|replied|called|answered|told|laughed|cried|yelled|snapped|added|teased|sighed)"
+    verb = r"(?:said|says|asked|asks|whispered|whispers|shouted|shouts|murmured|murmurs|replied|replies|called|calls|answered|answers|told|tells|laughed|laughs|cried|cries|yelled|yells|snapped|snaps|added|adds|teased|teases|sighed|sighs|muttered|mutters)"
     side_names = [n.strip().lower() for n in prose["names"][1:3]]
     side_genders = [g.lower() for g in prose["genders"][1:3]]
     side_quote = False
@@ -1857,7 +1867,7 @@ def main():
                 "I saw Mara by the bobbing rowboat, shivering hard while clutching that small brass lantern.",
                 "I held the umbrella right over her shoulder and handed her the warm loaf of bread tucked inside my coat.",
                 "She blinked up in shock, let out a shaky laugh, and we walked straight home past the glowing window.",
-                "At dawn I stood above the river watching pink clouds spill gold across every tile roof in town.",
+                "At dawn I stand above the river and watch the sunrise light up every tile roof in town.",
                 "I hope someone keeps a warm cup waiting tonight, and I sit beside them before sunrise.",
             ],
         }
