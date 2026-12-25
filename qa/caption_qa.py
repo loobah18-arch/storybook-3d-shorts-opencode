@@ -51,8 +51,6 @@ def main():
         if not ws:
             errors.append(f"{tag}: no word timestamps")
             continue
-        if any(w.get("speaker") != b.get("speaker", "narrator") for w in ws):
-            errors.append(f"{tag}: word speaker does not match segment speaker")
         prev_t = float(b.get("start", 0)) - 0.05
         for w in ws:
             if w["t0"] < prev_t - 0.06:
@@ -114,9 +112,23 @@ def main():
         errors.append("amp array is effectively silent (mouth never speaks)")
 
     variance = tim.get("voice_name") == "multi-voice" or len(tim.get("voices_used") or []) > 1
-    speakers = {b.get("speaker", "narrator") for b in segs}
-    if len(speakers) > 1 and not variance:
-        errors.append(f"multi-speaker story but timings reports single voice: {speakers}")
+    speakers = {w.get("speaker", "narrator") for w in words}
+    side_speakers = speakers - {"narrator", "hero"}
+    if side_speakers and not variance:
+        errors.append(f"multi-speaker story but timings reports single voice: {sorted(side_speakers)}")
+    # Strict POV: side-character voices may only speak quoted dialogue, never narration prose.
+    for i, b in enumerate(segs):
+        tag = f"seg {b.get('id', '?')}"
+        seg_ws = by_seg.get(i, [])
+        if not seg_ws:
+            continue
+        for role in ("partner", "third"):
+            if any(w.get("speaker") == role for w in seg_ws) and not re.search(r'["“]', b.get("text", "")):
+                errors.append(f"{tag}: {role} voice used with no quoted dialogue")
+        if side_speakers and seg_ws:
+            # Segments with no quotes must be 100% narrator/hero voice.
+            if not re.search(r'["“]', b.get("text", "")) and any(w.get("speaker") in ("partner", "third") for w in seg_ws):
+                errors.append(f"{tag}: side-character voice narrates prose instead of quoted speech")
     if not (Path(__file__).resolve().parent.parent / "studio" / "src" / "captions.ts").exists():
         errors.append("single deterministic caption renderer missing")
 

@@ -151,7 +151,20 @@ export class StudioEngine {
         break;
       }
     }
-    if (!active && t <= seg.spoken_end && t >= seg.start - 0.02) active = true;
+    if (!active && t <= seg.spoken_end && t >= seg.start - 0.02) {
+      active = true;
+      // Inside a mixed beat, hold the nearest word's speaker so narration gaps never inherit a side voice.
+      let best = 1e9;
+      speaker = "narrator";
+      for (const w of timings.words || []) {
+        if (w.seg !== seg.idx) continue;
+        const d = t < w.t0 ? w.t0 - t : t - w.t1;
+        if (d >= 0 && d < best) {
+          best = d;
+          if (w.speaker) speaker = w.speaker;
+        }
+      }
+    }
     if (!active) return { active: false, speaker, amp: 0 };
     const fps = timings.fps || 30;
     let amp = 0;

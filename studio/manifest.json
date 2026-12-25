@@ -274,7 +274,13 @@
       "edge_fallbacks": [
         "en-US-GuyNeural"
       ],
-      "kokoro": "am_michael"
+      "kokoro": "am_michael",
+      "edge_female": "en-US-AvaNeural",
+      "edge_fallbacks_female": [
+        "en-US-JennyNeural",
+        "en-US-AriaNeural"
+      ],
+      "kokoro_female": "af_heart"
     },
     "hero": {
       "edge": "en-US-BrianNeural",

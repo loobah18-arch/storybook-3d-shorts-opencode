@@ -342,7 +342,7 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
     banned_titles = history.get("used_titles", [])[-25:]
     banned_names = history.get("used_names", [])[-40:]
     system = (
-        "You are a warm, natural spoken storyteller. Write ONE original, heartfelt 22-beat story (350-460 words, minimum 300 words, about 2-2.5 minutes spoken) "
+        "You are a warm, natural spoken storyteller. Write ONE original, heartfelt 22-beat story in STRICT FIRST-PERSON POV (350-460 words, minimum 300 words, about 2-2.5 minutes spoken) "
         "in first person, like a real person sitting across the table telling a friend what actually happened — not a synopsis, not an outline, not a prompt.\n"
         "OUTPUT FORMAT (NO JSON, NO MARKDOWN, NO BULLETS):\n"
         "Line 1: TITLE: <Short 3-5 word title>\n"
@@ -356,7 +356,9 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "13-15 warm memory (dusk) | 16-19 storm & brave act (storm) | 20-22 resolution (sunrise).\n"
         "1. ...\n...\n22. <quiet warm first-person ending in the sunrise; never address the viewer as 'you'>\n\n"
         "FIRST PERSON + HUMAN VOICE (critical):\n"
-        "- EVERY beat must be first person and contain an 'I/me/my/we/us/our' moment. At least 14 beats must have 'I' or 'we' doing the action — never a beat that only describes other people or scenery.\n"
+        "- EVERY beat must be narrated by the main character in first person: outside any quoted speech, every beat MUST contain 'I/me/my/we/us/our'.\n"
+        "- At least 20 of the 22 beats must have 'I' or 'we' actively doing the action. NEVER write a beat that only describes another character or scenery (bad: 'Kira laughed and tossed an umbrella toward me.' good: 'I made Kira laugh and caught the umbrella she tossed me.').\n"
+        "- Quoted speech is the ONLY place another character speaks. Never let prose outside quotation marks follow another character's point of view.\n"
         "- POV LOCK: stay strictly in first-person past tense. NEVER say 'you', 'your' or 'yourself' in narration (only inside quoted dialogue if needed). Never end by addressing the viewer.\n"
         "- DIALOGUE: quote speech with double quotes and attribute it by name (e.g. \"Mara said, 'Sit with me.'\"). Keep each beat filmable in one camera setup.\n"
         "- Tell it mostly in past tense, like a memory you're recounting. Use contractions, varied sentence lengths, small specific human details, and real spoken dialogue when someone talks.\n"
@@ -461,22 +463,21 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     joined = " ".join([title, premise] + beats).lower()
     first_person_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|my|me|mine|we|we're|we've|we'd|we'll|our|ours|us)\b", re.I)
     active_narrator_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|we|we're|we've|we'd|we'll)\b", re.I)
-    pronounless: list[int] = []
     for i, b in enumerate(beats, 1):
-        if not first_person_re.search(b):
-            pronounless.append(i)
         if len(re.findall(r'["“”]', b)) % 2:
             return False, f"Beat {i} has an unclosed quotation mark"
-    if len(pronounless) > 2:
-        return False, f"Beats lack first-person voice (e.g. beat {pronounless[0]})"
-    if sum(1 for b in beats if active_narrator_re.search(b)) < 14:
-        return False, "Narrator 'I' is not active enough across the beats"
+        narration = re.sub(r'"[^"]*"|“[^”]*”', " ", b)
+        if not first_person_re.search(narration):
+            return False, f"Beat {i} narration is not first-person POV (missing I/me/my/we/us/our outside quotes)"
+    active_narr = sum(1 for b in beats if active_narrator_re.search(re.sub(r'"[^"]*"|“[^”]*”', " ", b)))
+    if active_narr < len(beats) - 2:
+        return False, f"Narrator 'I'/'we' must perform the action in at least {len(beats) - 2}/{len(beats)} beats (got {active_narr})"
     for i, b in enumerate(beats, 1):
         sb = b.strip()
         if not re.search(r'[.!?…]["\'”’)\]]*$', sb):
             return False, f"Beat {i} missing ending punctuation"
         sb_core = re.sub(r'[.!?…"\'”’)\]]+\s*$', '', sb).rstrip()
-        if re.search(r"\b(a|an|the|and|or|but|of|to|with|for|from|into|onto|his|her|my|their|our|its|your)$", sb_core, re.I):
+        if re.search(r"\b(a|an|the|and|or|but|of|to|with|for|from|into|onto)$", sb_core, re.I):
             return False, f"Beat {i} ends mid-sentence: ...{sb_core[-28:]!r}"
     cast_names = {n.strip().lower() for n in prose["names"]}
     for i, b in enumerate(beats, 1):
@@ -1478,15 +1479,25 @@ def _detect_speaker(text: str, actor: str, prose: dict, prev_actor: str) -> str:
         return "narrator"
     names = [n.strip().lower() for n in prose["names"]]
     genders = [g.lower() for g in prose["genders"]]
+    verb = r"\b(?:said|says|whispered|asked|laughed|replied|called|muttered|shouted|answered|told|cried|yelled|snapped|added)\b"
     for qs, qe, _ in quotes:
-        ctx = text[max(0, qs - 70):min(len(text), qe + 45)].lower()
+        before = text[:qs]
+        for cut in re.finditer(r"[.!?]\s+", before):
+            before = before[cut.end():]
+        before = re.sub(r'"[^"]*"|“[^”]*”', " ", before).lower()[-80:]
+        after = text[qe:qe + 55]
+        end = re.search(r"[.!?]", after)
+        after = (after[:end.start()] if end else after).lower()
+        local = before + " " + after
+        if re.search(r"\b(?:i|i'm|i've)\b", local) and re.search(verb, local):
+            return "narrator"
         for role_i, role in ((1, "partner"), (2, "third")):
             nm = names[role_i]
-            if nm and re.search(rf"\b{re.escape(nm)}\b", ctx):
+            if nm and re.search(rf"\b{re.escape(nm)}\b", local):
                 return role
             g = genders[role_i]
             pro = r"\b(?:he|him|his)\b" if g == "male" else r"\b(?:she|her|hers)\b" if g == "female" else r""
-            if pro and re.search(pro, ctx) and re.search(r"\b(?:said|says|whispered|asked|laughed|replied|called|muttered|shouted|answered|told|cried)\b", ctx):
+            if pro and re.search(pro, local) and re.search(verb, local):
                 return role
     if actor in ("partner", "third"):
         return actor
@@ -1559,6 +1570,13 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
     apply_consistency(segs, prose, pref_weather, cast, prop_key)
     sid = f"{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d')}_{slugify(prose['title'])}"
     voices = MANIFEST["voices"]
+    narr = voices["narrator"]
+    if (cast.get("hero") or {}).get("gender") == "female":
+        story_voice = narr.get("edge_female", narr["edge"])
+        story_fbs = narr.get("edge_fallbacks_female", narr["edge_fallbacks"])
+        story_kokoro = narr.get("kokoro_female", narr["kokoro"])
+    else:
+        story_voice, story_fbs, story_kokoro = narr["edge"], narr["edge_fallbacks"], narr["kokoro"]
     return {
         "id": sid,
         "title": prose["title"],
@@ -1568,9 +1586,9 @@ def assemble_story(prose: dict, shots_obj: dict, arch_key: str, prop_key: str, p
         "premise": prose["premise"],
         "schema_version": 2,
         "arc_beats": [a["name"] for a in ARC_BEATS],
-        "voice": voices["narrator"]["edge"],
-        "voice_fallbacks": voices["narrator"]["edge_fallbacks"],
-        "kokoro_fallback": voices["narrator"]["kokoro"],
+        "voice": story_voice,
+        "voice_fallbacks": story_fbs,
+        "kokoro_fallback": story_kokoro,
         "cast": cast,
         "segments": segs,
     }
@@ -1706,18 +1724,18 @@ def main():
                 "I watched people walk past with hoods up. Nobody touched the extra mug, and I never broke the quiet rule.",
                 "I'm Owen. I fix loose planks on the old bridge and hate admitting when I feel cold.",
                 "I knew Mara from the blue cottage near the lighthouse. She laughed loudly and forgot her scarf every single morning.",
-                "Toby, her little brother, waved from the cottage window whenever my boots clattered down the square.",
+                "Toby, her little brother, waved from the cottage window whenever I clattered down the square in my boots.",
                 "One windy afternoon we walked the forest trail together, kicking leaves beside the mossy wooden log.",
                 "We sat by the pond and joked about racing paper boats across the whole wide bay.",
                 "Then I got stubborn. I snapped at Mara over one tiny broken lantern clasp and stormed home alone.",
                 "She sat alone by the bridge planks in the mist, hugging her worn red book against her chest, and I hated it.",
                 "Inside the cottage room I stared at the flickering fireplace hearth, feeling awful in the silence.",
                 "I couldn't stand how quiet the tea table looked with only one steaming mug sitting on the cloth.",
-                "Remembering our laugh on the park swing gave me one tight tug right in my chest.",
+                "I remembered our laugh on the park swing and felt one tight tug right in my chest.",
                 "I watched snow start falling over the harbor lane, covering the cobbles while the lighthouse beam swept across the water.",
                 "I pulled my coat tight as rain turned thick and storm clouds rolled past the bridge towers. Thunder rattled the window panes.",
                 "I grabbed the red umbrella, dashed out into the dark street, and ran across the slick wooden planks.",
-                "Every footstep splashed through puddles while my heart pounded harder than the waves against the pier.",
+                "Every footstep I took splashed through puddles while my heart pounded harder than the waves against the pier.",
                 "I saw Mara by the bobbing rowboat, shivering hard while clutching that small brass lantern.",
                 "I held the umbrella right over her shoulder and handed her the warm loaf of bread tucked inside my coat.",
                 "She blinked up in shock, let out a shaky laugh, and we walked straight home past the glowing window.",
@@ -1738,7 +1756,15 @@ def main():
         assert not validate_prose(bad_pov, {})[0], "non-first-person beats must be rejected"
         one_pov = {**sample, "beats": list(sample["beats"])}
         one_pov["beats"][0] = "The bell rings softly beside the mossy log in the forest trail."
-        assert validate_prose(one_pov, {})[0], "one atmospheric visual beat must be allowed"
+        assert not validate_prose(one_pov, {})[0], "non-first-person narration beat must be rejected"
+        kira_pov = {**sample, "beats": list(sample["beats"])}
+        kira_pov["beats"][0] = "Kira laughed and tossed an umbrella toward me."
+        kira_pov["beats"][1] = "Finn waved from the cottage window across the square at me."
+        kira_pov["beats"][2] = "Mara set two warm teacups on the wooden table beside me."
+        assert not validate_prose(kira_pov, {})[0], "beats without active narrator must fail strict POV"
+        split_ok = {**sample, "beats": list(sample["beats"])}
+        split_ok["beats"][4] = "Kira laughed, \"You think you need it?\" and I tossed a spare umbrella toward her."
+        assert validate_prose(split_ok, {})[0], "first-person narration with quoted dialogue must pass"
         bad_you = {**sample, "beats": list(sample["beats"])}
         bad_you["beats"][-1] = "I hope someone keeps a warm cup waiting for you tonight before sunrise."
         assert not validate_prose(bad_you, {})[0], "second-person POV outro must be rejected"

@@ -254,6 +254,94 @@ def seg_voice_plan(story: dict, seg: dict):
     return [primary] + [v for v in fallbacks if v != primary], kokoro
 
 
+QUOTE_PAT = re.compile(r'"[^"]{1,400}"|“[^”]{1,400}”')
+SPEECH_VERB = r"(?:said|asked|whispered|shouted|murmured|replied|called|answered|told|laughed|cried|yelled|snapped|added)"
+FIRST_PERSON_ATTR = re.compile(r"\bi\s+" + SPEECH_VERB + r"\b")
+
+
+def split_quote_parts(text: str) -> list[dict]:
+    """Split a beat into narration and quoted-dialogue spans with source offsets."""
+    out, pos = [], 0
+    for m in QUOTE_PAT.finditer(text):
+        if m.start() > pos and text[pos:m.start()].strip():
+            out.append({"text": text[pos:m.start()].strip().rstrip(".,;:"), "is_quote": False, "start": pos, "end": m.start()})
+        out.append({"text": m.group(0).strip(), "is_quote": True, "start": m.start(), "end": m.end()})
+        pos = m.end()
+    if pos < len(text) and text[pos:].strip():
+        out.append({"text": text[pos:].strip().lstrip(".,;: "), "is_quote": False, "start": pos, "end": len(text)})
+    return out
+
+
+def quote_role(text: str, qs: int, qe: int, cast: dict, seg_speaker: str) -> str:
+    """Attribute a quoted span using its own sentence only; narration always stays narrator."""
+    # Sentence-local context: never cross a sentence boundary when looking for who is speaking.
+    before = text[:qs]
+    for cut in re.finditer(r'[.!?]\s+', before):
+        before = before[cut.end():]
+    before = QUOTE_PAT.sub(" ", before).lower()[-80:]
+    after = text[qe:qe + 55]
+    end = re.search(r"[.!?]", after)
+    after = (after[:end.start()] if end else after).lower()
+    if FIRST_PERSON_ATTR.search(before) or FIRST_PERSON_ATTR.search(after):
+        return "hero"
+    for role in ("partner", "third"):
+        info = cast.get(role) or {}
+        nm = (info.get("name") or "").strip().lower()
+        if nm and re.search(r"\b" + re.escape(nm) + r"\b", before + " " + after):
+            return role
+        g = (info.get("gender") or "").lower()
+        pro = r"\b(?:he|him|his)\b" if g == "male" else r"\b(?:she|her|hers)\b" if g == "female" else ""
+        if pro and re.search(pro, before + " " + after) and re.search(r"\b" + SPEECH_VERB + r"\b", before + " " + after):
+            return role
+    # No sentence-local attribution: trust an explicit beat-level side-character tag, else the narrator.
+    if seg_speaker in ("partner", "third"):
+        return seg_speaker
+    return "hero"
+
+
+def speech_parts(story: dict, seg: dict) -> list[dict]:
+    text = (seg.get("text") or "").strip()
+    cast = story.get("cast", {})
+    seg_speaker = seg.get("speaker", "narrator")
+    parts = []
+    for p in split_quote_parts(text):
+        if p["is_quote"]:
+            role = quote_role(text, p["start"], p["end"], cast, seg_speaker)
+            parts.append({"text": p["text"], "speaker": role})
+        else:
+            # Strict POV: all narration is spoken by the narrator/hero voice, never a side character.
+            parts.append({"text": p["text"], "speaker": "narrator"})
+    return [p for p in parts if re.search(r"[A-Za-z]", p["text"])]
+
+
+def _synth_piece(text: str, edge_cands: list[str], kokoro_voice: str, voice_state: dict, tmp: str, tag: str, rate: str, pitch: str):
+    raw_mp3 = os.path.join(tmp, f"{tag}.mp3")
+    raw_wav = os.path.join(tmp, f"{tag}.wav")
+    eq_wav = os.path.join(tmp, f"{tag}_eq.wav")
+    used_engine, used_voice, ok, words = "edge-tts", edge_cands[0], False, []
+    for vc in edge_cands:
+        try:
+            words = asyncio.run(synth_edge_segment(text, vc, rate, pitch, raw_mp3))
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw_mp3, "-ar", str(SR), "-ac", "1", raw_wav], check=True)
+            used_voice, ok = vc, True
+            break
+        except Exception as exc:
+            print(f"[WARN] edge-tts ({vc}) {tag}: {exc}")
+    if not ok:
+        try:
+            if voice_state.get("pipe") is None:
+                from kokoro import KPipeline
+                voice_state["pipe"] = KPipeline(lang_code="a")
+            words = synth_kokoro_segment(voice_state["pipe"], text, kokoro_voice, raw_wav)
+            used_engine, used_voice = "kokoro", kokoro_voice
+        except Exception as exc:
+            raise RuntimeError(f"All TTS engines failed on {tag}: {exc}") from exc
+    warm_voice_eq(raw_wav, eq_wav)
+    wav, _ = sf.read(eq_wav, dtype="float32")
+    wav_trim, trim_off = trim_edges(wav)
+    return wav_trim, trim_off, words, used_engine, used_voice
+
+
 def pick_subshot_presets(seg: dict) -> list[str]:
     actions = [seg.get("hero_action", "idle"), seg.get("partner_action", "idle"), seg.get("third_action", "idle")]
     motion = any(a in ("walk", "walk_stairs", "run", "run_urgent") for a in actions)
@@ -504,7 +592,7 @@ def main():
     story = json.loads(Path(args.story).read_text(encoding="utf-8"))
     fps = args.fps
 
-    kokoro_pipe = None
+    voice_state = {"pipe": None}
     engines_used = set()
     voices_used = set()
     seg_records, voice_chunks, all_words = [], [], []
@@ -513,48 +601,41 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for idx, seg in enumerate(story["segments"]):
             original = seg["text"].strip()
-            text = sanitize_for_tts(original)
             speaker = seg.get("speaker", "narrator")
             rate, pitch = seg.get("rate", "+5%"), seg.get("pitch", "-1Hz")
-            raw_mp3 = os.path.join(tmp, f"seg_{idx}.mp3")
-            raw_wav = os.path.join(tmp, f"seg_{idx}.wav")
-            eq_wav = os.path.join(tmp, f"eq_{idx}.wav")
-            seg_words = []
-            edge_candidates, kokoro_voice = seg_voice_plan(story, seg)
-            used_engine, used_voice = "edge-tts", edge_candidates[0]
-
-            ok = False
-            for vc in edge_candidates:
-                try:
-                    seg_words = asyncio.run(synth_edge_segment(text, vc, rate, pitch, raw_mp3))
-                    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw_mp3, "-ar", str(SR), "-ac", "1", raw_wav], check=True)
-                    used_voice, ok = vc, True
-                    break
-                except Exception as exc:
-                    print(f"[WARN] edge-tts ({vc}) seg {idx}: {exc}")
-            if not ok:
-                try:
-                    if kokoro_pipe is None:
-                        from kokoro import KPipeline
-                        kokoro_pipe = KPipeline(lang_code="a")
-                    seg_words = synth_kokoro_segment(kokoro_pipe, text, kokoro_voice, raw_wav)
-                    used_engine, used_voice = "kokoro", kokoro_voice
-                except Exception as exc:
-                    raise RuntimeError(f"All TTS engines failed on segment {idx}: {exc}") from exc
-            engines_used.add(used_engine)
-            voices_used.add(used_voice)
-
-            seg_words = restore_display_words(seg_words, original, text)
-            warm_voice_eq(raw_wav, eq_wav)
-            wav, _ = sf.read(eq_wav, dtype="float32")
-            wav_trim, trim_off = trim_edges(wav)
-            dur = len(wav_trim) / SR
-            raw_pause = seg.get("pause_after")
-            if raw_pause is None and seg.get("pauseAfterMs") is not None:
-                raw_pause = float(seg["pauseAfterMs"]) / 1000.0
-            pause = max(0.25, min(0.70, float(raw_pause if raw_pause is not None else 0.44)))
+            parts = speech_parts(story, seg)
+            seg_chunks, seg_words = [], []
+            seg_voices, seg_engines, seg_tts = set(), set(), []
+            cursor_s = 0.0
+            for pi, part in enumerate(parts):
+                text = sanitize_for_tts(part["text"])
+                if not text:
+                    continue
+                edge_candidates, kokoro_voice = seg_voice_plan(story, {"speaker": part["speaker"]})
+                wav_trim, trim_off, words, ue, uv = _synth_piece(
+                    text, edge_candidates, kokoro_voice, voice_state, tmp, f"seg_{idx}_{pi}", rate, pitch,
+                )
+                words = restore_display_words(words, part["text"], text)
+                if seg_chunks:
+                    gap = np.zeros(int(0.10 * SR), dtype=np.float32)
+                    seg_chunks.append(gap)
+                    cursor_s += len(gap) / SR
+                seg_chunks.append(wav_trim)
+                for w in words:
+                    wt0 = max(0.0, cursor_s + w["t0"] - trim_off)
+                    wt1 = max(wt0 + 0.08, cursor_s + w["t1"] - trim_off)
+                    seg_words.append({"w": w["w"], "t0": wt0, "t1": wt1, "speaker": part["speaker"]})
+                cursor_s += len(wav_trim) / SR
+                seg_voices.add(uv)
+                seg_engines.add(ue)
+                seg_tts.append(text)
+            if not seg_chunks:
+                raise RuntimeError(f"Segment {idx} has no speakable text")
+            seg_wav = np.concatenate(seg_chunks)
+            dur = len(seg_wav) / SR
+            pause = max(0.25, min(0.70, float(seg.get("pauseAfterMs", 450)) / 1000.0))
             start_s, end_s = cur_t, cur_t + dur + pause
-
+            seg_voices_used = sorted(seg_voices)
             rec = dict(seg)
             rec.update({
                 "idx": idx,
@@ -566,18 +647,21 @@ def main():
                 "pause_after": round(pause, 3),
                 "pauseAfterMs": int(round(pause * 1000)),
                 "speaker": speaker,
-                "voice": used_voice,
-                "voice_engine": used_engine,
-                "tts_text": text,
+                "voice": seg_voices_used[0] if len(seg_voices_used) == 1 else "multi-voice",
+                "voices_in_segment": seg_voices_used,
+                "voice_engine": sorted(seg_engines)[0] if len(seg_engines) == 1 else "mixed",
+                "tts_text": " ".join(seg_tts),
             })
+            engines_used.update(seg_engines)
+            voices_used.update(seg_voices)
             seg_records.append(rec)
-            voice_chunks.append((start_s, wav_trim))
+            voice_chunks.append((start_s, seg_wav))
             for w in seg_words:
-                wt0 = max(start_s, start_s + w["t0"] - trim_off)
-                wt1 = max(wt0 + 0.08, start_s + w["t1"] - trim_off)
+                wt0_g = max(start_s, start_s + w["t0"])
+                wt1_g = max(wt0_g + 0.08, start_s + w["t1"])
                 all_words.append({
-                    "w": w["w"], "t0": round(wt0, 3), "t1": round(wt1, 3),
-                    "seg": idx, "speaker": speaker,
+                    "w": w["w"], "t0": round(wt0_g, 3), "t1": round(wt1_g, 3),
+                    "seg": idx, "speaker": w["speaker"],
                 })
             cur_t = end_s
 

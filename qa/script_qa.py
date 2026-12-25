@@ -81,6 +81,10 @@ def check(story: dict) -> list[str]:
         narration = re.sub(r'"[^"]*"|“[^”]*”', " ", txt)
         if re.search(r"\b(?:you|your|yours|yourself|yourselves)\b", narration, re.I):
             e.append(f"{tag}: POV lock broken ('you' outside dialogue)")
+        if not re.search(r"\b(?:i|i'm|i've|i'd|i'll|me|my|mine|myself|we|we're|we've|we'd|we'll|us|our|ours|ourselves)\b", narration, re.I):
+            e.append(f"{tag}: narration outside quotes lacks first-person POV")
+        if not re.search(r'["“]', txt) and s.get("speaker", "narrator") != "narrator":
+            e.append(f"{tag}: speaker={s.get('speaker')!r} requires quoted dialogue (narration stays narrator)")
         if "\n" in txt:
             e.append(f"{tag}: narration must be a single line")
         if s.get("diegetic") is not None:
@@ -113,8 +117,23 @@ def check(story: dict) -> list[str]:
     if not (300 <= words <= 650):
         e.append(f"word count {words} outside 300..650")
     fp = sum(1 for s in segs if re.search(r"\b(?:i|i'm|i've|i'd|i'll|me|my|mine|myself|we|us|our|ours|ourselves)\b", s.get("text") or "", re.I))
-    if fp < 14:
-        e.append(f"first-person beats {fp} < 14")
+    if fp < len(segs) - 2:
+        e.append(f"first-person beats {fp} < {len(segs) - 2}")
+    active = 0
+    for s in segs:
+        narr = re.sub(r'"[^"]*"|“[^”]*”', " ", s.get("text") or "")
+        if re.search(r"\b(?:i|i'm|i've|i'd|i'll|we|we're|we've|we'd|we'll)\b", narr, re.I):
+            active += 1
+    if active < len(segs) - 2:
+        e.append(f"active narrator POV beats {active} < {len(segs) - 2}")
+    hero_name = ((story.get("cast") or {}).get("hero") or {}).get("name") or ""
+    if hero_name and hero_name.lower() not in ("i", "me", "hero"):
+        for i, s in enumerate(segs):
+            narr = re.sub(r'"[^"]*"|“[^”]*”', " ", s.get("text") or "")
+            for m in re.finditer(r"\b" + re.escape(hero_name) + r"\b", narr, re.I):
+                pre = narr[max(0, m.start() - 18):m.start()]
+                if not re.search(r"\b(?:i am|i'm|my name is|call me|this is)\s*$", pre, re.I):
+                    e.append(f"seg {i + 1}: narration uses hero name {hero_name!r} in third person")
     return e
 
 
