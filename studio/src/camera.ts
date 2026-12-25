@@ -437,7 +437,8 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
     lookAt = [midX, midY + 2.35, midZ - 1.5];
     fov = 46;
   } else if (preset === "high_angle_sunrise_pullback") {
-    camPos = [midX * 0.35, midY + lerp(3.9, 5.3, e), midZ + lerp(6.6, 9.6, e)];
+    // Keep the lens centered on the blocking midpoint so duo beats stay inside the side margins.
+    camPos = [midX + lerp(-0.25, 0.15, e), midY + lerp(3.9, 5.3, e), midZ + lerp(6.9, 9.7, e)];
     lookAt = [midX, midY + 1.75, midZ - 4.0];
     fov = 48;
   }
