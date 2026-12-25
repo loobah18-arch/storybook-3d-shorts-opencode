@@ -360,7 +360,7 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "- At least 20 of the 22 beats must have 'I' or 'we' actively doing the action. NEVER write a beat that only describes another character or scenery (bad: 'Kira laughed and tossed an umbrella toward me.' good: 'I made Kira laugh and caught the umbrella she tossed me.').\n"
         "- Quoted speech is the ONLY place another character speaks. Never let prose outside quotation marks follow another character's point of view.\n"
         "- POV LOCK: stay strictly in first-person past tense. NEVER say 'you', 'your' or 'yourself' in narration (only inside quoted dialogue if needed). Never end by addressing the viewer.\n"
-        "- DIALOGUE: quote speech with double quotes and attribute it by name (e.g. \"Mara said, 'Sit with me.'\"). Keep each beat filmable in one camera setup.\n"
+        "- DIALOGUE: include at least two short quoted lines (double quotes, under 14 words) spoken by PartnerName or ThirdName, attributed by name (e.g. I handed Mara the cup. Mara laughed, \"You always steal the first sip.\"). Never let another character narrate. Keep each beat filmable in one camera setup.\n"
         "- Tell it mostly in past tense, like a memory you're recounting. Use contractions, varied sentence lengths, small specific human details, and real spoken dialogue when someone talks.\n"
         "- Show it, don't label or summarize it. BAD: 'I introduce myself to Mara at the cozy room, a warm hearth crackling beside my teacup.' BAD: 'She tells me her quirk: she carries a small brass bell.' "
         "GOOD: 'I finally told Mara my name by the hearth, and she laughed because she'd already guessed it from my muddy boots.' "
@@ -463,12 +463,45 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     joined = " ".join([title, premise] + beats).lower()
     first_person_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|my|me|mine|we|we're|we've|we'd|we'll|our|ours|us)\b", re.I)
     active_narrator_re = re.compile(r"\b(?:i|i'm|i've|i'd|i'll|we|we're|we've|we'd|we'll)\b", re.I)
+    verb = r"(?:said|asked|whispered|shouted|murmured|replied|called|answered|told|laughed|cried|yelled|snapped|added|teased|sighed)"
+    side_names = [n.strip().lower() for n in prose["names"][1:3]]
+    side_genders = [g.lower() for g in prose["genders"][1:3]]
+    side_quote = False
+    for b in beats:
+        for qs, qe, _ in _quote_spans(b):
+            before = b[:qs]
+            for cut in re.finditer(r"[.!?]\s+", before):
+                before = before[cut.end():]
+            before = re.sub(r'"[^"]*"|“[^”]*”', " ", before).lower()[-80:]
+            after = b[qe:qe + 55]
+            end = re.search(r"[.!?]", after)
+            after = (after[:end.start()] if end else after).lower()
+            hero_direct = bool(re.search(r"\bi\b(?:\s+[\w']+){0,4}\s+" + verb + r"\s*,?\s*$", before)) or bool(
+                re.search(r"^\s*,?\s*(?:and\s+)?(?:i\s+" + verb + r"|" + verb + r"\s+i)\b", after)
+            )
+            side_strong = False
+            for idx, nm in enumerate(side_names):
+                g = side_genders[idx] if idx < len(side_genders) else ""
+                pro = r"(?:he|she)" if g in ("male", "female") else ""
+                idents = [x for x in (re.escape(nm) if nm else "", pro) if x]
+                for ident in idents:
+                    if re.search(r"\b" + ident + r"\b(?:\s+[a-z']+){0,2}\s+" + verb + r"\b", before):
+                        side_strong = True
+                    if re.search(r"^\s*,?\s*(?:" + ident + r"\s+(?:[a-z']+\s+){0,2}" + verb + r"|" + verb + r"\s+" + ident + r")\b", after):
+                        side_strong = True
+            if side_strong and not hero_direct:
+                side_quote = True
+                break
+        if side_quote:
+            break
     for i, b in enumerate(beats, 1):
         if len(re.findall(r'["“”]', b)) % 2:
             return False, f"Beat {i} has an unclosed quotation mark"
         narration = re.sub(r'"[^"]*"|“[^”]*”', " ", b)
         if not first_person_re.search(narration):
             return False, f"Beat {i} narration is not first-person POV (missing I/me/my/we/us/our outside quotes)"
+    if not side_quote:
+        return False, "Include at least one short double-quoted line spoken by PartnerName or ThirdName, attributed by name"
     active_narr = sum(1 for b in beats if active_narrator_re.search(re.sub(r'"[^"]*"|“[^”]*”', " ", b)))
     if active_narr < len(beats) - 2:
         return False, f"Narrator 'I'/'we' must perform the action in at least {len(beats) - 2}/{len(beats)} beats (got {active_narr})"
@@ -1751,7 +1784,7 @@ def main():
                 "She sat alone by the bridge planks in the mist, hugging her worn red book against her chest, and I hated it.",
                 "Inside the cottage room I stared at the flickering fireplace hearth, feeling awful in the silence.",
                 "I couldn't stand how quiet the tea table looked with only one steaming mug sitting on the cloth.",
-                "I remembered our laugh on the park swing and felt one tight tug right in my chest.",
+                "I remembered our laugh on the park swing as Mara shouted, \"Higher!\" and I felt one tight tug right in my chest.",
                 "I watched snow start falling over the harbor lane, covering the cobbles while the lighthouse beam swept across the water.",
                 "I pulled my coat tight as rain turned thick and storm clouds rolled past the bridge towers. Thunder rattled the window panes.",
                 "I grabbed the red umbrella, dashed out into the dark street, and ran across the slick wooden planks.",
