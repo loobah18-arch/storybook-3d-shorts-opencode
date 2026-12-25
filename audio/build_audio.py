@@ -286,12 +286,13 @@ def _local_quote_ctx(text: str, qs: int, qe: int) -> tuple[str, str]:
 def _attr_dist(before: str, after: str, ident_pat: str, name: str = "", gender: str = "", others: list[str] | None = None) -> float | None:
     best = None
     if name:
-        for m in re.finditer(r"\b" + re.escape(name) + r"\b", before):
+        pat = r"\b" + re.escape(name) + r"\b(?![’']s)"
+        for m in re.finditer(pat, before):
             d = len(before) - m.end()
-            if d <= 30:
+            if d <= 45:
                 best = d if best is None else min(best, d)
-        for m in re.finditer(r"\b" + re.escape(name) + r"\b", after):
-            if m.start() <= 30:
+        for m in re.finditer(pat, after):
+            if m.start() <= 45:
                 best = m.start() if best is None else min(best, m.start())
     if gender in ("male", "female"):
         pro = "he" if gender == "male" else "she"
@@ -303,13 +304,16 @@ def _attr_dist(before: str, after: str, ident_pat: str, name: str = "", gender: 
             best = d if best is None else min(best, d)
         for m in re.finditer(r"(?:\b" + pro + r"\b(?:\s+[a-z']+){0,2}\s+" + SPEECH_VERB + r"\b|\b" + SPEECH_VERB + r"\b\s+" + pro + r"\b)(?=\s*[,.;:!?]|\s*$)", after):
             best = m.start() if best is None else min(best, m.start())
+        # Same-subject participial tag: "she tucked it away, saying, "...""
+        for m in re.finditer(r"\b" + pro + r"\b[^.!?;]{0,90},\s*(?:saying|whispering|shouting|asking|exclaiming|muttering|breathing)\b", before):
+            best = m.start() if best is None else min(best, m.start())
     if ident_pat == "hero":
         # First-person speaker: 'I ... shouted, "..."' or '"..." I said.'
         verbs_b = list(re.finditer(r"\b" + SPEECH_VERB + r"\b", before))
         if verbs_b:
             vb = verbs_b[-1]
             subjs = list(re.finditer(r"\bi\b", before[:vb.start()]))
-            alt = "|".join(re.escape(x) for x in (others or []) if x)
+            alt = "|".join(re.escape(x) + r"(?![’']s)" for x in (others or []) if x)
             other_subj = r"\b(?:he|she" + (("|" + alt) if alt else "") + r")\b"
             if subjs and not re.search(other_subj, before[subjs[-1].end():vb.start()]):
                 d = len(before) - vb.end()
