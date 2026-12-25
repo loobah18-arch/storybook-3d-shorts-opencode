@@ -255,7 +255,7 @@ def seg_voice_plan(story: dict, seg: dict):
 
 
 QUOTE_PAT = re.compile(r'"[^"]{1,400}"|“[^”]{1,400}”')
-SPEECH_VERB = r"(?:said|asked|whispered|shouted|murmured|replied|called|answered|told|laughed|cried|yelled|snapped|added|saying|muttered|breathed)"
+SPEECH_VERB = r"(?:said|asked|whispered|shouted|murmured|replied|called|answered|told|laughed|cried|yelled|snapped|added|saying|muttered|breathed|exclaiming|exclaimed|calling)"
 FIRST_PERSON_ATTR = re.compile(r"\bi\s+" + SPEECH_VERB + r"\b")
 
 
@@ -336,8 +336,11 @@ def quote_role(text: str, qs: int, qe: int, cast: dict, seg_speaker: str) -> str
     if cands:
         cands.sort(key=lambda x: (x[0], 0 if x[1] != "hero" else 1))
         return cands[0][1]
-    # No sentence-local attribution: trust a beat-level side tag only when the sentence has a speech verb.
-    if seg_speaker in ("partner", "third") and re.search(r"\b" + SPEECH_VERB + r"\b", before + " " + after):
+    # No sentence-local attribution: trust a beat-level side tag for real dialogue
+    # (speech verb nearby or a multi-word quote), not a one-word quoted term.
+    quote = text[qs:qe].strip('"“”')
+    is_dialogue = bool(re.search(r"\b" + SPEECH_VERB + r"\b", before + " " + after)) or len(quote.split()) >= 2
+    if seg_speaker in ("partner", "third") and is_dialogue:
         return seg_speaker
     return "hero"
 
