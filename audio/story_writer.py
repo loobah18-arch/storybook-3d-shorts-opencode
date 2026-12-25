@@ -378,7 +378,7 @@ def prose_prompts(
     cast_cue = " | ".join(f"{nm}:{gd}" for nm, gd in cast)
     hero_name, partner_name, third_name = cast[0][0], cast[1][0], cast[2][0]
     system = (
-        "You are a modern, natural spoken-word storyteller — sound like a real friend telling a wild little story out loud on a voice note or short video, NOT like a narrator reading a book. "
+        "You are a modern, natural spoken-word storyteller — sound like a real friend telling a wild little story out loud on a voice note or short video, NOT like a narrator reading a book — think fast, funny, casual spoken-word with zero bookish narration. "
         "Write ONE original, heartfelt 22-beat story in STRICT FIRST-PERSON POV (360-520 words, minimum 320 words, about 2-2.5 minutes spoken) "
         "in casual modern American English, like a real person talking across the table about something that actually happened — not a synopsis, not an outline, not a prompt, not literary narration.\n"
         "OUTPUT FORMAT (NO JSON, NO MARKDOWN, NO BULLETS):\n"
@@ -395,6 +395,8 @@ def prose_prompts(
         "- NO literary narration. It must sound like modern everyday speech, not a storybook being read. No 'behold', 'amidst', 'whilst', 'little did I know', 'in that moment', 'a tapestry of', 'my heart swelled', 'to my utter astonishment', 'as if the universe', 'cascading', 'silhouette', 'ever so', 'naught'.\n"
         "- Talk like a real person now: start some beats with natural spoken openers ('Look,', 'So,', 'Honestly,', 'Okay, so', 'Here's the thing,', 'And then,', 'I swear,', 'Turns out,', 'The thing is,'). Use contractions everywhere (I'm, didn't, couldn't, she's, that's, I'd). Mix short punchy sentences and fragments ('Total disaster.', 'Not even close.', 'Big mistake.'). Little rhetorical questions answered by me are great ('Was I nervous? Obviously.').\n"
         "- Keep it moving forward in the moment — conversational past tense with occasional present-tense 'So I'm standing there...' is perfect. No fancy literary descriptions; just what I actually did, said, saw and felt, with small specific human details and little jokes.\n"
+        "- NO metaphors, similes or poetic images ('fog hugged my shoulders', 'the first light kissed the river', 'like the lantern's glow'). Say it plain and spoken: 'the fog was everywhere', 'the sun came up', 'my lantern flickered'. No 'realizing...' life lessons, no neat moral wrap-ups. End on a plain, warm, spoken line like a real person would say.\n"
+        "- Read-it-out-loud test: if a line sounds like a book being narrated, rewrite it the way you'd actually say it to a friend. Short, clear, casual, in-the-moment.\n"
         "- Show it, don't label or summarize it. BAD: 'I introduce myself to Mara at the cozy room, a warm hearth crackling beside my teacup.' BAD: 'She tells me her quirk: she carries a small brass bell.' "
         "GOOD: 'So I finally told Mara my name by the hearth, and she laughed because she'd already guessed it from my muddy boots.' "
         "GOOD: 'Then Mara pulled this tiny brass bell out of her coat. \"My grandma rang this when I got lost,\" she said.'\n"
@@ -418,7 +420,7 @@ def prose_prompts(
         "Props: letter, umbrella, flower, teacup, bell, key, book, paper_boat, gift_box, lantern, broom, basket, bread, snowball, pinecone, blanket, spare_lamp.\n"
         "Avoid numerals/digits in narration (spell numbers as words).\n"
         "FORBIDDEN: hospital, doctor, classroom, car, truck, bus, train, plane, phone, laptop, office, mall, timer.\n"
-        "FILMABLE BEATS (critical): each numbered beat must be ONE concrete moment in ONE of our 4 worlds, naming the place or continuing in the current place, with a clear character doing a visible action and using only listed props. Do NOT mention a place or weather only as a simile (bad: 'like a lighthouse', 'like sunrise over the harbor'); do NOT use abstract ideas or places we cannot film in one scene.\n"
+        "FILMABLE BEATS (critical): each numbered beat must be ONE concrete moment in ONE of our 4 worlds, naming the place or continuing in the current place, with a clear character doing a visible action and using only listed props. Do NOT mention a place or weather only as a simile (bad: 'like a lighthouse', 'like sunrise over the harbor'); do NOT use abstract ideas, life lessons, or places we cannot film in one scene.\n"
         "STYLE: Short natural modern spoken American English. Contractions everywhere. Real heart, small jokes, specific little details, zero literary narration, zero purple prose."
     )
     hint = f"\nExtra hint: {seed_hint}\n" if seed_hint else ""
@@ -1916,12 +1918,15 @@ def main():
     chosen, source, last_err = None, "", ""
     cast = pick_fresh_cast(history, rng)
     cast_cue = " | ".join(f"{nm}:{gd}" for nm, gd in cast)
+    prop_choices = PROP_FOCUSES
+    if re.search(r"\b(?:rain|rainy|storm|puddle|wet|umbrella|drizzle|downpour)\b", args.seed_hint, re.I):
+        prop_choices = [p for p in PROP_FOCUSES if p[1] == "rain"] or list(PROP_FOCUSES)
 
     for attempt in range(8):
         model = models[attempt % len(models)]
         arch_key, arch_desc = rng.choice(avail_archs)
         shape_desc = rng.choice(STORY_SHAPES)
-        prop_key, pref_weather, prop_desc = rng.choice(PROP_FOCUSES)
+        prop_key, pref_weather, prop_desc = rng.choice(prop_choices)
         try:
             print(f"[Groq Step 1] {attempt + 1}/8 model={model} arch={arch_key} prop={prop_key} cast={cast_cue}")
             sp1, up1 = prose_prompts(history, arch_desc, shape_desc, prop_key, pref_weather, prop_desc, args.seed_hint.strip(), cast)
