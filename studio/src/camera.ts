@@ -388,9 +388,9 @@ export function planShot(seg: SegmentTiming, u: number, t: number): ShotPlan {
   const ty = target.y;
   const midY = visRoles.length ? visRoles.reduce((s2, r) => s2 + rolePos(r).y, 0) / visRoles.length : ty;
   if (preset === "establishing_wide") {
-    camPos = lerpVec(lookAt, camPos, 1.42);
+    camPos = lerpVec(lookAt, camPos, 1.45);
     camPos[1] = Math.max(camPos[1], ty + 2.35);
-    fov = Math.min(58, fov + 5);
+    fov = Math.min(60, fov + 8);
   } else if (preset === "tracking_motion") {
     const duoMove = visRoles.length > 1;
     const cx = duoMove ? midX + 0.4 : target.x + 0.9;
