@@ -292,22 +292,21 @@ def _attr_dist(before: str, after: str, ident_pat: str, name: str = "", gender: 
         for m in re.finditer(r"\b" + re.escape(name) + r"\b", after):
             best = m.start() if best is None else min(best, m.start())
     if gender in ("male", "female"):
-        pro = r"(?:he|she)"
+        pro = "he" if gender == "male" else "she"
         for m in re.finditer(r"\b" + pro + r"\b(?:\s+[a-z']+){0,3}\s+" + SPEECH_VERB + r"\b", before):
             d = len(before) - m.end()
             best = d if best is None else min(best, d)
         for m in re.finditer(r"\b" + SPEECH_VERB + r"\b\s+" + pro + r"\b", before):
             d = len(before) - m.end()
             best = d if best is None else min(best, d)
-        for m in re.finditer(r"\b(?:he|she)\b(?:\s+[a-z']+){0,2}\s+" + SPEECH_VERB + r"\b|\b" + SPEECH_VERB + r"\b\s+(?:he|she)\b", after):
+        for m in re.finditer(r"(?:\b" + pro + r"\b(?:\s+[a-z']+){0,2}\s+" + SPEECH_VERB + r"\b|\b" + SPEECH_VERB + r"\b\s+" + pro + r"\b)(?=\s*[,.;:!?]|\s*$)", after):
             best = m.start() if best is None else min(best, m.start())
     if ident_pat == "hero":
-        # First-person speaker: 'I ... shouted, "..."' or '"..." I said.'
-        verbs_b = list(re.finditer(r"\b" + SPEECH_VERB + r"\b", before))
-        if verbs_b and re.search(r"\bi\b", before[:verbs_b[-1].start()]):
-            d = len(before) - verbs_b[-1].end()
+        # First-person speaker: 'I shouted, "..."' or '"..." I said.'
+        for m in re.finditer(r"(?:\bi\b(?:\s+[a-z']+){0,3}\s+" + SPEECH_VERB + r"\b|\b" + SPEECH_VERB + r"\b\s+i\b)", before):
+            d = len(before) - m.end()
             best = d if best is None else min(best, d)
-        m = re.search(r"^\s*,?\s*(?:and\s+)?(?:i\s+" + SPEECH_VERB + r"|" + SPEECH_VERB + r"\s+i)\b", after)
+        m = re.search(r"^\s*,?\s*(?:and\s+)?(?:i\s+" + SPEECH_VERB + r"|" + SPEECH_VERB + r"\s+i)\b(?=\s*[,.;:!?]|\s*$)", after)
         if m:
             best = m.start() if best is None else min(best, m.start())
     return best

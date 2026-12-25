@@ -58,8 +58,18 @@ def main():
             if w["t1"] > float(b.get("end", 0)) + 0.35:
                 errors.append(f"{tag}: word {w.get('w')!r} spills past segment end")
             prev_t = max(prev_t, w["t0"])
-        orig_expect = toks(b.get("text", ""))
-        expect = toks(sanitize_for_tts(b.get("text", "")))
+        # Sanitize per speech part (narration / each quoted span) exactly as TTS does,
+        # so sanitizer dedup does not erase a word across a narration/quote boundary.
+        parts = [m.group(0) for m in re.finditer(r'"[^"]{1,400}"|“[^”]{1,400}”|[^"“]+', b.get("text", "")) if m.group(0).strip()]
+        orig_expect, expect, part_ids = [], [], []
+        for pi, part in enumerate(parts):
+            orig_toks = toks(part)
+            if not re.search(r"[A-Za-z]", part):
+                continue
+            orig_expect.extend(orig_toks)
+            exp_toks = toks(sanitize_for_tts(part))
+            expect.extend(exp_toks)
+            part_ids.extend([pi] * len(exp_toks))
         got = [_norm_tok(w["w"]) for w in ws]
         if len(got) != len(expect):
             errors.append(f"{tag}: caption token count {len(got)} != narration {len(expect)}")
@@ -71,10 +81,10 @@ def main():
                 # Only a respelling of an original homograph is a bug (a literal "red book" is fine).
                 if HOMO_REV.get(exp) == orig and g == exp:
                     errors.append(f"{tag}: unreverted homograph on screen: {raw['w']!r}")
-        # Duplicate adjacent words in spoken/caption text.
-        for a, c in zip(got, got[1:]):
-            if a == c:
-                errors.append(f"{tag}: duplicate adjacent caption word {a!r}")
+        # Duplicate adjacent words within one spoken part.
+        for j in range(1, len(got)):
+            if got[j] == got[j - 1] and j < len(part_ids) and part_ids[j] == part_ids[j - 1]:
+                errors.append(f"{tag}: duplicate adjacent caption word {got[j]!r}")
 
     # Deterministic chunking check mirroring captions.ts (1-2 words, <=14 chars unless single word).
     cur: list[dict] = []
