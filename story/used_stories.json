@@ -7,7 +7,8 @@
     "20261224_fog_bell_echo",
     "20261225_tulip_bridge_promise",
     "20261225_red_umbrella_dawn",
-    "20261225_river_letter_dawn"
+    "20261225_river_letter_dawn",
+    "20261225_red_umbrella_promise"
   ],
   "used_titles": [
     "Snowbound Bread Bond",
@@ -17,7 +18,8 @@
     "Fog Bell Echo",
     "Tulip Bridge Promise",
     "Red Umbrella Dawn",
-    "River Letter Dawn"
+    "River Letter Dawn",
+    "Red Umbrella Promise"
   ],
   "used_names": [
     "Alex",
@@ -34,7 +36,9 @@
     "Jude",
     "Lila",
     "Leo",
-    "Ivy"
+    "Ivy",
+    "Cal",
+    "Grant"
   ],
   "used_archetypes": [
     "bridge_bell",
@@ -44,7 +48,8 @@
     "umbrella_habit",
     "baker_bread",
     "gift_in_fog",
-    "paper_boat_promise"
+    "paper_boat_promise",
+    "tea_and_fireplace"
   ],
   "runs": [
     {
@@ -109,6 +114,14 @@
       "title": "River Letter Dawn",
       "archetype": "paper_boat_promise",
       "prop_focus": "letter",
+      "source": "groq:openai/gpt-oss-120b"
+    },
+    {
+      "date": "2026-12-25T18:35:44.484638Z",
+      "id": "20261225_red_umbrella_promise",
+      "title": "Red Umbrella Promise",
+      "archetype": "tea_and_fireplace",
+      "prop_focus": "umbrella",
       "source": "groq:openai/gpt-oss-120b"
     }
   ]
