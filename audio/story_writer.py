@@ -113,6 +113,19 @@ UNFILMABLE_WORDS = [
     "laptop", "computer", "television", "video game",
 ]
 
+# Literary narration clichés a modern spoken storyteller would never say out loud.
+LITERARY_PATTERNS = [
+    r"\blike a dream\b",
+    r"\bkiss(?:ed|es)? the (?:river|water|sky|clouds|sunrise)\b",
+    r"\bbegan anew\b",
+    r"\bfelt the bond grow\b",
+    r"\bworld felt lighter\b",
+    r"\bmoment of peace\b",
+    r"\bfeeling the sting of\b",
+    r"\ba splatter of red\b",
+    r"\bheart thudding\b",
+]
+
 # Outline/prompt language that makes narration sound like a beat sheet instead of a person talking.
 PROMPT_PATTERNS = [
     r"\bi(?:'m| am)?\s+introduc(?:e|es|ed|ing)\s+myself\b",
@@ -395,7 +408,10 @@ def prose_prompts(
         "- NO literary narration. It must sound like modern everyday speech, not a storybook being read. No 'behold', 'amidst', 'whilst', 'little did I know', 'in that moment', 'a tapestry of', 'my heart swelled', 'to my utter astonishment', 'as if the universe', 'cascading', 'silhouette', 'ever so', 'naught'.\n"
         "- Talk like a real person now: start some beats with natural spoken openers ('Look,', 'So,', 'Honestly,', 'Okay, so', 'Here's the thing,', 'And then,', 'I swear,', 'Turns out,', 'The thing is,'). Use contractions everywhere (I'm, didn't, couldn't, she's, that's, I'd). Mix short punchy sentences and fragments ('Total disaster.', 'Not even close.', 'Big mistake.'). Little rhetorical questions answered by me are great ('Was I nervous? Obviously.').\n"
         "- Keep it moving forward in the moment — conversational past tense with occasional present-tense 'So I'm standing there...' is perfect. No fancy literary descriptions; just what I actually did, said, saw and felt, with small specific human details and little jokes.\n"
-        "- NO metaphors, similes or poetic images ('fog hugged my shoulders', 'the first light kissed the river', 'like the lantern's glow'). Say it plain and spoken: 'the fog was everywhere', 'the sun came up', 'my lantern flickered'. No 'realizing...' life lessons, no neat moral wrap-ups. End on a plain, warm, spoken line like a real person would say.\n"
+        "- NO metaphors, similes or poetic images ('fog hugged my shoulders', 'the first light kissed the river', 'like the lantern's glow', 'like a dream', 'the day began anew'). Say it plain and spoken: 'the fog was everywhere', 'the sun came up', 'my lantern flickered'. No 'felt the bond grow stronger', 'a moment of peace', 'the sting of embarrassment', no 'realizing...' life lessons, no neat moral wrap-ups. End on a plain, warm, spoken line like a real person would say.\n"
+        "- GOOD modern spoken beat: 'So I grabbed my red umbrella, popped it open, and stepped right into the rain. Big mistake? Maybe. But I had somewhere to be.' "
+        "GOOD: 'I met Tessa by the harbor, and she just looked at me. \"You forgot your keys again, didn't you?\"' "
+        "BAD: 'I felt the sun kiss the river, my heart steady, and the day began anew.' BAD: 'I felt the bond grow stronger.'\n"
         "- Read-it-out-loud test: if a line sounds like a book being narrated, rewrite it the way you'd actually say it to a friend. Short, clear, casual, in-the-moment.\n"
         "- Show it, don't label or summarize it. BAD: 'I introduce myself to Mara at the cozy room, a warm hearth crackling beside my teacup.' BAD: 'She tells me her quirk: she carries a small brass bell.' "
         "GOOD: 'So I finally told Mara my name by the hearth, and she laughed because she'd already guessed it from my muddy boots.' "
@@ -588,6 +604,9 @@ def validate_prose(prose: dict, history: dict) -> tuple[bool, str]:
     for ph in BANNED_PHRASES:
         if re.search(rf"\b{re.escape(ph)}\b", joined):
             return False, f"Banned phrase: {ph!r}"
+    for pat in LITERARY_PATTERNS:
+        if re.search(pat, joined, re.I):
+            return False, f"Literary narration cliché (must sound like modern speech): {pat}"
     for uw in UNFILMABLE_WORDS:
         if re.search(rf"\b{re.escape(uw)}\b", joined):
             return False, f"Unfilmable word: {uw!r}"
@@ -1869,6 +1888,9 @@ def main():
         assert not validate_prose(bad_you, {})[0], "second-person POV outro must be rejected"
         bad_premise = {**sample, "premise": "A foggy day, a bell, and a secret note."}
         assert not validate_prose(bad_premise, {})[0], "outline-style premise must be rejected"
+        bad_lit = {**sample, "beats": list(sample["beats"])}
+        bad_lit["beats"][0] = "I felt the sun kiss the river and the day began anew beside the old bridge."
+        assert not validate_prose(bad_lit, {})[0], "literary cliché must be rejected"
         bad_quote = {**sample, "beats": list(sample["beats"])}
         bad_quote["beats"][0] = 'I heard Mara say, "We should go home.'
         assert not validate_prose(bad_quote, {})[0], "unbalanced quote must be rejected"
