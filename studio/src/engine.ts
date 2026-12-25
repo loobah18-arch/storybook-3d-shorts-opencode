@@ -45,6 +45,8 @@ export class StudioEngine {
   readonly captions: CaptionRenderer;
   private readonly bloomCanvas: HTMLCanvasElement;
   private readonly bloomCtx: CanvasRenderingContext2D;
+  private readonly bloomSmallCanvas: HTMLCanvasElement;
+  private readonly bloomSmallCtx: CanvasRenderingContext2D;
   private heroRig!: CharacterRig;
   private partnerRig!: CharacterRig;
   private thirdRig!: CharacterRig;
@@ -99,6 +101,10 @@ export class StudioEngine {
     this.bloomCanvas.width = 270;
     this.bloomCanvas.height = 480;
     this.bloomCtx = this.bloomCanvas.getContext("2d")!;
+    this.bloomSmallCanvas = document.createElement("canvas");
+    this.bloomSmallCanvas.width = 135;
+    this.bloomSmallCanvas.height = 240;
+    this.bloomSmallCtx = this.bloomSmallCanvas.getContext("2d")!;
   }
 
   init(timings: TimingsData) {
@@ -356,7 +362,6 @@ export class StudioEngine {
     const flash = seg.thunder && localT > 0.35 && localT < 0.72 ? Math.sin(((localT - 0.35) / 0.37) * Math.PI) : 0;
     const preset = this.env.getPreset(seg.light);
     this.env.applyPreset(seg.light, seg.weather, t, flash);
-    this.env.updateCloudsAndBeams(t);
     // Keep sky & sunbeams tucked cleanly outside cozy room
     this.env.skyMesh.visible = !world.indoor;
     this.env.cloudsGroup.visible = !world.indoor;
@@ -375,6 +380,7 @@ export class StudioEngine {
     this.camera.lookAt(plan.lookAt[0], plan.lookAt[1], plan.lookAt[2]);
     if (plan.roll) this.camera.rotateZ(plan.roll);
     this.camera.updateMatrixWorld();
+    this.env.updateCloudsAndBeams(t, plan.lookAt[0], plan.lookAt[2], this.camera.position.x, this.camera.position.z);
 
     // Fit directional shadow camera tightly around shot focus for crisp shadows!
     this.env.sunLight.target.position.set(plan.lookAt[0], 0, plan.lookAt[2]);
@@ -478,18 +484,26 @@ export class StudioEngine {
     ctx.drawImage(this.glCanvas, 0, 0, W, H);
     ctx.restore();
 
-    // Cheap highlight bloom: threshold dark tones down, blur a small copy, screen it back over
+    // Dual-scale highlight bloom: threshold + blur at 1/4 res, then a softer 1/8 res halo screened on top.
     const bctx = this.bloomCtx;
     bctx.save();
     bctx.clearRect(0, 0, this.bloomCanvas.width, this.bloomCanvas.height);
-    bctx.filter = "contrast(2.2) brightness(1.28) saturate(1.4) blur(5px)";
+    bctx.filter = "contrast(2.15) brightness(1.32) saturate(1.4) blur(4px)";
     bctx.drawImage(this.glCanvas, 0, 0, this.bloomCanvas.width, this.bloomCanvas.height);
     bctx.restore();
+    const sctx = this.bloomSmallCtx;
+    sctx.save();
+    sctx.clearRect(0, 0, this.bloomSmallCanvas.width, this.bloomSmallCanvas.height);
+    sctx.filter = "contrast(2.7) brightness(1.48) saturate(1.5) blur(6px)";
+    sctx.drawImage(this.glCanvas, 0, 0, this.bloomSmallCanvas.width, this.bloomSmallCanvas.height);
+    sctx.restore();
     ctx.save();
     ctx.globalCompositeOperation = "screen";
-    ctx.globalAlpha = grade.bloom;
     ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = grade.bloom * 0.82;
     ctx.drawImage(this.bloomCanvas, 0, 0, W, H);
+    ctx.globalAlpha = grade.bloom * 0.58;
+    ctx.drawImage(this.bloomSmallCanvas, 0, 0, W, H);
     ctx.restore();
 
     // Warm sun wash + cool shadow wash for rich teal/orange storybook color
@@ -523,17 +537,15 @@ export class StudioEngine {
       ctx.restore();
     }
 
-    // Soft vignette ONLY on tense/storm/climax beats (calm beats stay bright and open)
+    // Cinematic vignette: a light always-on lens falloff, deepening on tense/storm/climax beats.
     const tense = seg.light === "storm" || seg.mood === "tense" || seg.mood === "climax" || seg.thunder;
-    if (tense) {
-      const vigA = grade.vig * 0.62;
-      const vg = ctx.createRadialGradient(W / 2, H * 0.47, W * 0.42, W / 2, H * 0.5, H * 0.72);
-      vg.addColorStop(0, "rgba(0,0,0,0)");
-      vg.addColorStop(0.74, `rgba(8,10,20,${(vigA * 0.45).toFixed(3)})`);
-      vg.addColorStop(1, `rgba(6,8,18,${vigA.toFixed(3)})`);
-      ctx.fillStyle = vg;
-      ctx.fillRect(0, 0, W, H);
-    }
+    const vigA = grade.vig * (tense ? 0.62 : 0.2);
+    const vg = ctx.createRadialGradient(W / 2, H * 0.47, W * 0.42, W / 2, H * 0.5, H * 0.72);
+    vg.addColorStop(0, "rgba(0,0,0,0)");
+    vg.addColorStop(0.74, `rgba(8,10,20,${(vigA * 0.45).toFixed(3)})`);
+    vg.addColorStop(1, `rgba(6,8,18,${vigA.toFixed(3)})`);
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
 
     // Eased dip transitions at sub-shot cuts (within an otherwise continuous beat)
     const subs = seg.sub_shots || [];

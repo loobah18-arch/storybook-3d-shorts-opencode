@@ -177,7 +177,7 @@ export interface EnvRig {
   sunbeams: THREE.Mesh[];
   fog: THREE.FogExp2;
   applyPreset: (lightId: LightId, weather: WeatherId, t: number, flashBoost?: number) => void;
-  updateCloudsAndBeams: (t: number) => void;
+  updateCloudsAndBeams: (t: number, focusX: number, focusZ: number, camX: number, camZ: number) => void;
   getPreset: (lightId: LightId) => LightPreset;
 }
 
@@ -236,13 +236,13 @@ export function createEnvironment(scene: THREE.Scene, tex: TextureLibrary): EnvR
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 2;
   sunLight.shadow.camera.far = 96;
-  const sc = 22;
+  const sc = 18;
   sunLight.shadow.camera.left = -sc;
   sunLight.shadow.camera.right = sc;
   sunLight.shadow.camera.top = sc;
   sunLight.shadow.camera.bottom = -sc;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.03;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.025;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -277,26 +277,52 @@ export function createEnvironment(scene: THREE.Scene, tex: TextureLibrary): EnvR
   }
   scene.add(cloudsGroup);
 
-  // Soft volumetric light shafts (gobo-gradient cards, no hard triangle cones).
+  // Soft volumetric light shafts: animated noise-strand shader cards placed behind the subject.
   const sunbeams: THREE.Mesh[] = [];
-  const beamGeo = new THREE.PlaneGeometry(5.6, 26);
-  for (let i = 0; i < 3; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xffe4aa,
+  const beamGeo = new THREE.PlaneGeometry(7.4, 26);
+  const beamGroup = new THREE.Group();
+  for (let i = 0; i < 5; i++) {
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: tex.beamTex },
+        uColor: { value: new THREE.Color(0xffe4aa) },
+        uOpacity: { value: 0.2 },
+        uTime: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          float mask = texture2D(uMap, vec2(vUv.x, 1.0 - vUv.y)).a;
+          float strand = 0.72 + 0.28 * sin(vUv.x * 26.0 + uTime * 0.55) * sin(vUv.x * 11.0 - uTime * 0.37 + 1.7);
+          float fall = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
+          float a = mask * strand * fall * uOpacity;
+          gl_FragColor = vec4(uColor, clamp(a, 0.0, 1.0));
+          #include <colorspace_fragment>
+        }
+      `,
       transparent: true,
-      opacity: 0.14,
       blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
       depthWrite: false,
-      map: tex.beamTex,
+      side: THREE.DoubleSide,
     });
     const bm = new THREE.Mesh(beamGeo, mat);
-    bm.position.set(-4 + i * 4.5, 9, -6 - i * 4);
-    bm.rotation.set(0.22, 0.75, -0.42);
     bm.visible = false;
-    scene.add(bm);
+    bm.frustumCulled = false;
+    beamGroup.add(bm);
     sunbeams.push(bm);
   }
+  scene.add(beamGroup);
 
   return {
     skyMesh,
@@ -344,49 +370,132 @@ export function createEnvironment(scene: THREE.Scene, tex: TextureLibrary): EnvR
 
       for (let i = 0; i < sunbeams.length; i++) {
         const bm = sunbeams[i];
-        const mat = bm.material as THREE.MeshBasicMaterial;
+        const mat = bm.material as THREE.ShaderMaterial;
         const show = p.sunbeamOpacity > 0.05 && weather !== "rain" && weather !== "fog";
         bm.visible = show;
-        mat.opacity = p.sunbeamOpacity * (0.78 + 0.22 * Math.sin(t * 0.65 + i * 1.9));
-        mat.color.setHex(lightId === "sunrise" || lightId === "golden" ? 0xffd584 : 0xfff0cc);
+        mat.uniforms.uOpacity.value =
+          Math.min(0.42, p.sunbeamOpacity * 1.7) * (0.78 + 0.22 * Math.sin(t * 0.65 + i * 1.7));
+        mat.uniforms.uColor.value.setHex(lightId === "sunrise" || lightId === "golden" ? 0xffb566 : 0xffe8c0);
+        mat.uniforms.uTime.value = t + i * 1.3;
       }
     },
-    updateCloudsAndBeams(t) {
+    updateCloudsAndBeams(t, focusX, focusZ, camX, camZ) {
       for (const child of cloudsGroup.children) {
         const sp = child.userData.speed as number;
         const bx = child.userData.baseX as number;
         const ph = child.userData.phase as number;
         child.position.x = bx + Math.sin(t * 0.04 * sp + ph) * 14;
       }
+      // Fan the shafts out behind the shot focus (relative to camera) so they backlight the subject.
+      let dx = focusX - camX, dz = focusZ - camZ;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.01) {
+        dx = 0;
+        dz = -1;
+      } else {
+        dx /= len;
+        dz /= len;
+      }
+      const px = -dz, pz = dx;
+      for (let i = 0; i < sunbeams.length; i++) {
+        const bm = sunbeams[i];
+        const lateral = (i - (sunbeams.length - 1) / 2) * 3.8 + ((i % 2) - 0.5) * 1.2;
+        const back = 8.5 + (i % 2) * 3.5;
+        bm.position.set(focusX + dx * back + px * lateral, 9.8 + (i % 2) * 1.6, focusZ + dz * back + pz * lateral);
+        bm.lookAt(camX, bm.position.y - 2.5, camZ);
+        bm.rotateZ((i % 2 === 0 ? 1 : -1) * 0.32);
+        bm.rotateX(0.16);
+      }
     },
   };
 }
 
-// Animated glossy reflective water/puddle plane using bump ripples + fresnel specular sky reflection
+// Custom animated water shader: layered wave normals, Fresnel sky reflection, sun glints and fog.
 export function createReflectiveWater(
   width: number,
   depth: number,
-  tex: TextureLibrary,
+  _tex: TextureLibrary,
   tintHex = 0x3b7ca1,
   opacity = 0.88
 ): { mesh: THREE.Mesh; update: (t: number, preset: LightPreset) => void } {
-  const geo = new THREE.PlaneGeometry(width, depth, 24, 24);
+  const seg = width > 20 || depth > 20 ? 36 : 24;
+  const geo = new THREE.PlaneGeometry(width, depth, seg, seg);
   geo.rotateX(-Math.PI / 2);
-  const bump = tex.waterBump.clone();
-  bump.needsUpdate = true;
-  bump.repeat.set(Math.max(1, Math.round(width / 5)), Math.max(1, Math.round(depth / 5)));
+  const chop = Math.min(1, Math.max(0.25, Math.min(width, depth) / 10));
 
-  const mat = new THREE.MeshPhysicalMaterial({
-    color: tintHex,
-    roughness: 0.11,
-    metalness: 0.18,
-    reflectivity: 0.95,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
-    bumpMap: bump,
-    bumpScale: 0.045,
+  const mat = new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([
+      THREE.UniformsLib.fog,
+      {
+        uTime: { value: 0 },
+        uChop: { value: chop },
+        uColor: { value: new THREE.Color(tintHex) },
+        uHorizon: { value: new THREE.Color(0x86bce8) },
+        uMid: { value: new THREE.Color(0x3b7ac4) },
+        uSunColor: { value: new THREE.Color(0xfff3d8) },
+        uSunDir: { value: new THREE.Vector3(0.4, 0.6, 0.4).normalize() },
+        uOpacity: { value: opacity },
+      },
+    ]),
+    vertexShader: `
+      uniform float uTime;
+      uniform float uChop;
+      varying vec3 vWorldPos;
+      #include <fog_pars_vertex>
+      void main() {
+        vec3 p = position;
+        float wave = sin(p.x * 0.55 + uTime * 0.8) * 0.045
+                   + sin(p.z * 0.38 - uTime * 1.05) * 0.05
+                   + sin((p.x + p.z) * 0.24 + uTime * 0.6) * 0.04;
+        p.y += wave * uChop;
+        vec4 worldPos = modelMatrix * vec4(p, 1.0);
+        vWorldPos = worldPos.xyz;
+        vec4 mvPosition = viewMatrix * worldPos;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform vec3 uHorizon;
+      uniform vec3 uMid;
+      uniform vec3 uSunColor;
+      uniform vec3 uSunDir;
+      uniform float uOpacity;
+      varying vec3 vWorldPos;
+      #include <fog_pars_fragment>
+      float waveHeight(vec2 p, float t) {
+        return sin(p.x * 0.58 + t * 0.9) * 0.5
+             + sin(p.y * 0.41 - t * 1.1 + 1.3) * 0.38
+             + sin((p.x + p.y) * 0.27 + t * 0.65) * 0.26
+             + sin((p.x - p.y) * 1.15 + t * 1.8) * 0.10
+             + sin(p.x * 2.3 - t * 2.4) * 0.045;
+      }
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float e = 0.18;
+        float h0 = waveHeight(p, uTime);
+        float hx = waveHeight(p + vec2(e, 0.0), uTime);
+        float hz = waveHeight(p + vec2(0.0, e), uTime);
+        vec3 n = normalize(vec3((h0 - hx) * 0.55, 1.0, (h0 - hz) * 0.55));
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+        vec3 refl = reflect(-viewDir, n);
+        vec3 sunDir = normalize(uSunDir);
+        vec3 skyRefl = mix(uHorizon, uMid, clamp(refl.y * 1.3, 0.0, 1.0));
+        float sunAmt = pow(max(dot(refl, sunDir), 0.0), 110.0);
+        float glint = pow(max(dot(refl, sunDir), 0.0), 520.0) * 2.4;
+        vec3 col = mix(uColor * 0.52, mix(uColor, skyRefl, 0.72), clamp(fres * 0.9 + 0.18, 0.0, 1.0));
+        col += uSunColor * (sunAmt * 0.75 + glint);
+        gl_FragColor = vec4(col, uOpacity);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }
+    `,
     transparent: opacity < 1,
-    opacity,
+    fog: true,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -394,9 +503,12 @@ export function createReflectiveWater(
   return {
     mesh,
     update(t, preset) {
-      bump.offset.set(t * 0.045, t * 0.028);
-      mat.color.setHex(preset.waterTint);
-      mat.roughness = 0.09 + 0.03 * Math.sin(t * 0.7);
+      mat.uniforms.uTime.value = t;
+      mat.uniforms.uColor.value.setHex(preset.waterTint);
+      mat.uniforms.uHorizon.value.setHex(preset.skyHorizon);
+      mat.uniforms.uMid.value.setHex(preset.skyMid);
+      mat.uniforms.uSunColor.value.setHex(preset.sunColor);
+      mat.uniforms.uSunDir.value.set(preset.sunPos[0], preset.sunPos[1], preset.sunPos[2]).normalize();
     },
   };
 }

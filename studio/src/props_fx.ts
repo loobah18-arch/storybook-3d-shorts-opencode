@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { LightId, WeatherId } from "./types";
-import { TextureLibrary, addInkOutline, mulberry32 } from "./textures";
+import { TextureLibrary, addInkOutline, fbm3, mulberry32 } from "./textures";
 
 export interface AnimatedFoliage {
   node: THREE.Object3D;
@@ -49,11 +49,13 @@ export function makeBroadleafTree(
   // 3 spreading branches
   const crown = new THREE.Group();
   crown.position.set(leanX, h * 0.85, leanZ);
-  const leafMat = new THREE.MeshLambertMaterial({
+  const leafMat = new THREE.MeshStandardMaterial({
     map: tex.leafCluster,
     color: tintHex,
     alphaTest: 0.35,
     side: THREE.DoubleSide,
+    roughness: 0.78,
+    metalness: 0,
   });
 
   for (let b = 0; b < 4; b++) {
@@ -120,11 +122,13 @@ export function makePineTree(
   g.add(trunk);
 
   const foliage = new THREE.Group();
-  const boughMat = new THREE.MeshLambertMaterial({
+  const boughMat = new THREE.MeshStandardMaterial({
     map: tex.pineBough,
     color: snowy ? 0xd2e4e0 : 0xffffff,
     alphaTest: 0.3,
     side: THREE.DoubleSide,
+    roughness: 0.8,
+    metalness: 0,
   });
   const snowMat = new THREE.MeshStandardMaterial({ color: 0xecf4fc, roughness: 0.7 });
 
@@ -172,10 +176,12 @@ export function makeGrassCluster(
   swayList?: AnimatedFoliage[]
 ): THREE.Group {
   const g = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map: tex.grassTuft,
     alphaTest: 0.35,
     side: THREE.DoubleSide,
+    roughness: 0.86,
+    metalness: 0,
   });
   for (let i = 0; i < 3; i++) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(0.9 * scale, 0.72 * scale), mat);
@@ -189,12 +195,117 @@ export function makeGrassCluster(
   return g;
 }
 
+export interface GrassInstance {
+  x: number;
+  z: number;
+  scale: number;
+  rotY: number;
+  tint?: number;
+}
+
+// One InstancedMesh draws hundreds of crossed grass cards with a vertex-shader wind bend.
+export function makeInstancedGrassField(
+  tex: TextureLibrary,
+  items: GrassInstance[]
+): { mesh: THREE.InstancedMesh; update: (t: number) => void } {
+  const mkPlane = (rotY: number) => {
+    const p = new THREE.PlaneGeometry(0.92, 0.78, 1, 2);
+    p.translate(0, 0.39, 0);
+    p.rotateY(rotY);
+    return p;
+  };
+  const a = mkPlane(0), b = mkPlane(Math.PI / 2);
+  const pos: number[] = [], nor: number[] = [], uvs: number[] = [], idx: number[] = [];
+  let offset = 0;
+  for (const g of [a, b]) {
+    pos.push(...(g.attributes.position.array as Float32Array));
+    nor.push(...(g.attributes.normal.array as Float32Array));
+    uvs.push(...(g.attributes.uv.array as Float32Array));
+    const ind = g.index!;
+    for (let i = 0; i < ind.count; i++) idx.push(ind.getX(i) + offset);
+    offset += g.attributes.position.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+
+  const uTime = { value: 0 };
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex.grassTuft,
+    alphaTest: 0.35,
+    side: THREE.DoubleSide,
+    roughness: 0.85,
+    metalness: 0,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = uTime;
+    shader.vertexShader = "uniform float uTime;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec3 iPos = vec3(instanceMatrix[3].x, instanceMatrix[3].y, instanceMatrix[3].z);
+        float gust = sin(uTime * 1.75 + iPos.x * 0.72 + iPos.z * 0.55) * 0.16
+                   + sin(uTime * 3.1 + iPos.z * 1.3) * 0.05;
+        transformed.x += gust * uv.y * uv.y;
+      #endif`
+    );
+  };
+  const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  items.forEach((it, i) => {
+    dummy.position.set(it.x, 0, it.z);
+    dummy.rotation.set(0, it.rotY, 0);
+    dummy.scale.setScalar(it.scale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    mesh.setColorAt(i, color.setHex(it.tint ?? 0xffffff));
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  return { mesh, update: (t) => { uTime.value = t; } };
+}
+
+export function makeSplitRailFence(tex: TextureLibrary, length = 4.8): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({
+    map: tex.woodDeck.map,
+    bumpMap: tex.woodDeck.bumpMap,
+    bumpScale: 0.04,
+    color: 0x8a643f,
+    roughness: 0.9,
+  });
+  const posts = Math.max(2, Math.round(length / 1.6) + 1);
+  for (let i = 0; i < posts; i++) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 0.14), wood);
+    post.position.set(-length / 2 + (i / (posts - 1)) * length, 0.52, 0);
+    post.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.025;
+    post.castShadow = true;
+    post.receiveShadow = true;
+    g.add(post);
+  }
+  for (const y of [0.38, 0.78]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(length + 0.2, 0.1, 0.07), wood);
+    rail.position.y = y;
+    rail.rotation.z = y > 0.5 ? 0.012 : -0.008;
+    rail.castShadow = true;
+    g.add(rail);
+  }
+  return g;
+}
+
 export function makeFernCluster(tex: TextureLibrary, x: number, y: number, z: number, scale = 1.0): THREE.Group {
   const g = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map: tex.fernFrond,
     alphaTest: 0.35,
     side: THREE.DoubleSide,
+    roughness: 0.84,
+    metalness: 0,
   });
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
@@ -218,7 +329,7 @@ export function makeFlowerBox(tex: TextureLibrary, width = 1.15, seed = 11): THR
   addInkOutline(box, 35, 0.3);
   g.add(box);
 
-  const leafMat = new THREE.MeshLambertMaterial({ color: 0x457c35 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x457c35, roughness: 0.82, metalness: 0 });
   const palette = [0xe85a6a, 0xf2c84b, 0xf5f0e6, 0xd874b8, 0xeb8445];
   const n = Math.max(4, Math.floor(width * 6));
   for (let i = 0; i < n; i++) {
@@ -238,11 +349,13 @@ export function makeFlowerBox(tex: TextureLibrary, width = 1.15, seed = 11): THR
 
 export function makeBoulder(tex: TextureLibrary, radius = 0.65, seed = 21): THREE.Mesh {
   const geo = new THREE.DodecahedronGeometry(radius, 1);
-  const rng = mulberry32(seed);
   const pos = geo.attributes.position;
+  // Coherent fBm displacement (vertices sharing a position stay welded; rock reads sculpted, not random-spiky).
   for (let i = 0; i < pos.count; i++) {
-    const s = 0.84 + rng() * 0.28;
-    pos.setXYZ(i, pos.getX(i) * s, pos.getY(i) * s * 0.72, pos.getZ(i) * s);
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const n = fbm3(x * 1.55 / radius + seed * 0.37, y * 1.55 / radius, z * 1.55 / radius + seed * 0.19, 3);
+    const s = 0.74 + n * 0.52;
+    pos.setXYZ(i, x * s, y * s * 0.74, z * s);
   }
   geo.computeVertexNormals();
   const mat = new THREE.MeshStandardMaterial({
@@ -510,21 +623,152 @@ interface ParticleSeed {
   scale: number;
 }
 
+// GPU point-sprite cloud: bokeh snow/dust, rain streaks, tumbling petals/leaves and star sparkles.
+class ParticleCloud {
+  readonly points: THREE.Points;
+  readonly positions: Float32Array;
+  private readonly posAttr: THREE.BufferAttribute;
+  private readonly mat: THREE.ShaderMaterial;
+
+  constructor(opts: {
+    count: number;
+    shape: number;
+    blending: THREE.Blending;
+    opacity: number;
+    colors: number[];
+    sizeRange: [number, number];
+    seed: number;
+  }) {
+    const rng = mulberry32(opts.seed);
+    this.positions = new Float32Array(opts.count * 3);
+    const sizes = new Float32Array(opts.count);
+    const phases = new Float32Array(opts.count);
+    const colors = new Float32Array(opts.count * 3);
+    const c = new THREE.Color();
+    for (let i = 0; i < opts.count; i++) {
+      sizes[i] = opts.sizeRange[0] + rng() * (opts.sizeRange[1] - opts.sizeRange[0]);
+      phases[i] = rng();
+      c.setHex(opts.colors[Math.floor(rng() * opts.colors.length) % opts.colors.length]);
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+    const geo = new THREE.BufferGeometry();
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute("position", this.posAttr);
+    geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+    geo.setAttribute("aPhase", new THREE.BufferAttribute(phases, 1));
+    geo.setAttribute("aColor", new THREE.BufferAttribute(colors, 3));
+
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: opts.opacity },
+        uShape: { value: opts.shape },
+        uPixelScale: { value: 1900 },
+        uTint: { value: new THREE.Color(0xffffff) },
+      },
+      vertexShader: `
+        attribute float aSize;
+        attribute float aPhase;
+        attribute vec3 aColor;
+        uniform float uTime;
+        uniform float uShape;
+        uniform float uPixelScale;
+        uniform vec3 uTint;
+        varying vec3 vColor;
+        varying float vPhase;
+        varying float vAlpha;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float twinkle = uShape > 3.5 ? (0.55 + 0.45 * sin(uTime * 2.6 + aPhase * 6.2831)) : 1.0;
+          vAlpha = twinkle;
+          float maxSize = (uShape > 0.5 && uShape < 1.5) ? 190.0 : 120.0;
+          gl_PointSize = clamp(aSize * uPixelScale / max(0.6, -mv.z), 1.0, maxSize);
+          vColor = aColor * uTint;
+          vPhase = aPhase * 6.2831 + uTime * ((uShape > 1.5 && uShape < 2.5) ? 1.8 : 0.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uOpacity;
+        uniform float uShape;
+        varying vec3 vColor;
+        varying float vPhase;
+        varying float vAlpha;
+        void main() {
+          vec2 pc = gl_PointCoord - 0.5;
+          float a = 0.0;
+          if (uShape < 0.5) {
+            float d = length(pc);
+            a = 1.0 - smoothstep(0.06, 0.5, d);
+            a *= a;
+          } else if (uShape < 1.5) {
+            float x = pc.x + pc.y * 0.16;
+            float line = 1.0 - smoothstep(0.0, 0.06, abs(x));
+            float ends = 1.0 - smoothstep(0.34, 0.5, abs(pc.y));
+            a = line * ends;
+          } else if (uShape < 2.5) {
+            float c = cos(vPhase), s = sin(vPhase);
+            vec2 r = vec2(c * pc.x - s * pc.y, s * pc.x + c * pc.y);
+            float leaf = length(vec2(r.x * 2.4, r.y * 1.15));
+            a = 1.0 - smoothstep(0.16, 0.5, leaf);
+          } else if (uShape < 3.5) {
+            float d = length(pc);
+            float core = 1.0 - smoothstep(0.0, 0.26, d);
+            float star = max(0.0, 1.0 - abs(pc.x) * 16.0) * max(0.0, 1.0 - abs(pc.y) * 2.3)
+                       + max(0.0, 1.0 - abs(pc.y) * 16.0) * max(0.0, 1.0 - abs(pc.x) * 2.3);
+            a = clamp(core + star * 0.75, 0.0, 1.0);
+          } else {
+            float d = length(pc);
+            a = 1.0 - smoothstep(0.0, 0.5, d);
+            a = pow(a, 1.8);
+          }
+          if (a < 0.012) discard;
+          gl_FragColor = vec4(vColor, a * uOpacity * vAlpha);
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: opts.blending,
+      toneMapped: false,
+    });
+    this.points = new THREE.Points(geo, this.mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 2;
+  }
+
+  setPos(i: number, x: number, y: number, z: number) {
+    this.positions[i * 3] = x;
+    this.positions[i * 3 + 1] = y;
+    this.positions[i * 3 + 2] = z;
+  }
+
+  setTint(hex: number) {
+    this.mat.uniforms.uTint.value.setHex(hex);
+  }
+
+  commit(t: number) {
+    this.mat.uniforms.uTime.value = t;
+    this.posAttr.needsUpdate = true;
+  }
+}
+
 export class FxSystem {
   readonly group: THREE.Group;
   private rainGroup: THREE.Group;
-  private rainDrops: THREE.Mesh[] = [];
+  private rainCloud: ParticleCloud;
   private splashRings: THREE.Mesh[] = [];
-  private snowGroup: THREE.Group;
-  private snowFlakes: THREE.Mesh[] = [];
+  private snowCloud: ParticleCloud;
   private petalGroup: THREE.Group;
-  private petals: THREE.Mesh[] = [];
-  private moteGroup: THREE.Group;
-  private motes: THREE.Mesh[] = [];
+  private petalCloud: ParticleCloud;
+  private leafCloud: ParticleCloud;
+  private moteCloud: ParticleCloud;
+  private sparkleCloud: ParticleCloud;
   private birdGroup: THREE.Group;
   private birds: THREE.Group[] = [];
-  private sparkleGroup: THREE.Group;
-  private sparkles: THREE.Mesh[] = [];
   private seeds: ParticleSeed[] = [];
   private footprints: THREE.Mesh[] = [];
 
@@ -532,7 +776,7 @@ export class FxSystem {
     this.group = new THREE.Group();
     const rng = mulberry32(9900);
 
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < 1000; i++) {
       this.seeds.push({
         x: (rng() - 0.5) * 26,
         y: rng() * 14,
@@ -543,21 +787,21 @@ export class FxSystem {
       });
     }
 
-    // Rain streaks
+    // Rain: 900 GPU streaks in one draw call + ground splash rings.
     this.rainGroup = new THREE.Group();
-    const rGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.85, 4);
-    const rMat = new THREE.MeshBasicMaterial({ color: 0xbdd8f5, transparent: true, opacity: 0.52, depthWrite: false });
-    for (let i = 0; i < 150; i++) {
-      const m = new THREE.Mesh(rGeo, rMat);
-      m.rotation.z = 0.24;
-      m.scale.set(0.7 + rng() * 0.9, 0.65 + rng() * 1.25, 1);
-      this.rainGroup.add(m);
-      this.rainDrops.push(m);
-    }
-    // Ground splash rings
+    this.rainCloud = new ParticleCloud({
+      count: 900,
+      shape: 1,
+      blending: THREE.NormalBlending,
+      opacity: 0.62,
+      colors: [0xbdd8f5, 0xd7e8ff, 0xa9c8ea],
+      sizeRange: [0.2, 0.34],
+      seed: 310,
+    });
+    this.rainGroup.add(this.rainCloud.points);
     const ringGeo = new THREE.RingGeometry(0.08, 0.12, 14);
     ringGeo.rotateX(-Math.PI / 2);
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 24; i++) {
       const rm = new THREE.Mesh(
         ringGeo,
         new THREE.MeshBasicMaterial({ color: 0xdbeeff, transparent: true, opacity: 0.55, depthWrite: false })
@@ -568,92 +812,65 @@ export class FxSystem {
     }
     this.group.add(this.rainGroup);
 
-    // Soft round bokeh snowflakes (radial sprite texture, depth-scaled, never square)
-    this.snowGroup = new THREE.Group();
-    const bokehCanvas = document.createElement("canvas");
-    bokehCanvas.width = 128;
-    bokehCanvas.height = 128;
-    const bctx = bokehCanvas.getContext("2d")!;
-    const bg = bctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-    bg.addColorStop(0, "rgba(255,255,255,0.98)");
-    bg.addColorStop(0.4, "rgba(250,253,255,0.86)");
-    bg.addColorStop(0.7, "rgba(235,246,255,0.32)");
-    bg.addColorStop(1, "rgba(235,246,255,0)");
-    bctx.fillStyle = bg;
-    bctx.beginPath();
-    bctx.arc(64, 64, 64, 0, Math.PI * 2);
-    bctx.fill();
-    const sTex = new THREE.CanvasTexture(bokehCanvas);
-    sTex.colorSpace = THREE.SRGBColorSpace;
-    const sGeo = new THREE.PlaneGeometry(0.3, 0.3);
-    const sMat = new THREE.MeshBasicMaterial({
-      map: sTex,
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
+    // Dense soft round bokeh snowflakes.
+    this.snowCloud = new ParticleCloud({
+      count: 700,
+      shape: 0,
       blending: THREE.NormalBlending,
+      opacity: 0.92,
+      colors: [0xffffff, 0xf3f9ff, 0xe6f2ff],
+      sizeRange: [0.07, 0.23],
+      seed: 311,
     });
-    for (let i = 0; i < 150; i++) {
-      const m = new THREE.Mesh(sGeo, sMat);
-      this.snowGroup.add(m);
-      this.snowFlakes.push(m);
-    }
-    this.group.add(this.snowGroup);
+    this.group.add(this.snowCloud.points);
 
-    // Tumbling petals / autumn leaves
+    // Tumbling petals / autumn leaves.
     this.petalGroup = new THREE.Group();
-    const pGeo = new THREE.PlaneGeometry(0.14, 0.09);
-    const pCols = [0xf5a8b8, 0xf7cdd6, 0xeba859, 0xd86b42];
-    for (let i = 0; i < 70; i++) {
-      const m = new THREE.Mesh(
-        pGeo,
-        new THREE.MeshBasicMaterial({ color: pCols[i % 2], side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
-      );
-      m.userData.petalColor = pCols[i % 2];
-      m.userData.leafColor = pCols[2 + (i % 2)];
-      this.petalGroup.add(m);
-      this.petals.push(m);
-    }
+    this.petalCloud = new ParticleCloud({
+      count: 100,
+      shape: 2,
+      blending: THREE.NormalBlending,
+      opacity: 0.9,
+      colors: [0xf5a8b8, 0xf7cdd6, 0xffd7e4, 0xf0b6c5],
+      sizeRange: [0.055, 0.105],
+      seed: 312,
+    });
+    this.leafCloud = new ParticleCloud({
+      count: 100,
+      shape: 2,
+      blending: THREE.NormalBlending,
+      opacity: 0.92,
+      colors: [0xeba859, 0xd86b42, 0xf1c15c, 0xb97a3c],
+      sizeRange: [0.07, 0.14],
+      seed: 313,
+    });
+    this.petalGroup.add(this.petalCloud.points, this.leafCloud.points);
+    this.petalGroup.visible = false;
     this.group.add(this.petalGroup);
 
-    // Warm dust motes / fireflies
-    this.moteGroup = new THREE.Group();
-    const mGeo = new THREE.SphereGeometry(0.035, 5, 5);
-    for (let i = 0; i < 42; i++) {
-      const m = new THREE.Mesh(
-        mGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0xffe69c,
-          transparent: true,
-          opacity: 0.72,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      this.moteGroup.add(m);
-      this.motes.push(m);
-    }
-    this.group.add(this.moteGroup);
+    // Warm dust motes / dusk fireflies (additive glow with per-mote twinkle).
+    this.moteCloud = new ParticleCloud({
+      count: 150,
+      shape: 4,
+      blending: THREE.AdditiveBlending,
+      opacity: 0.8,
+      colors: [0xffe69c, 0xffd98a, 0xfff1bd],
+      sizeRange: [0.03, 0.078],
+      seed: 314,
+    });
+    this.group.add(this.moteCloud.points);
 
-    // Rising climax/reveal sparkles
-    this.sparkleGroup = new THREE.Group();
-    const spGeo = new THREE.OctahedronGeometry(0.08, 0);
-    for (let i = 0; i < 24; i++) {
-      const m = new THREE.Mesh(
-        spGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0xffe28a,
-          transparent: true,
-          opacity: 0.85,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      this.sparkleGroup.add(m);
-      this.sparkles.push(m);
-    }
-    this.group.add(this.sparkleGroup);
+    // Rising climax/reveal star sparkles.
+    this.sparkleCloud = new ParticleCloud({
+      count: 64,
+      shape: 3,
+      blending: THREE.AdditiveBlending,
+      opacity: 0.95,
+      colors: [0xffe28a, 0xfff1b8, 0xffd36b],
+      sizeRange: [0.08, 0.17],
+      seed: 315,
+    });
+    this.group.add(this.sparkleCloud.points);
 
     // Flying silhouette birds / gulls
     this.birdGroup = new THREE.Group();
@@ -695,11 +912,12 @@ export class FxSystem {
   ) {
     this.rainGroup.visible = !indoor && weather === "rain";
     if (this.rainGroup.visible) {
-      for (let i = 0; i < this.rainDrops.length; i++) {
+      for (let i = 0; i < 900; i++) {
         const s = this.seeds[i];
         const y = 13.5 - ((t * 16.5 * s.sp + s.y) % 13.5);
-        this.rainDrops[i].position.set(center.x + s.x * 0.78 + ((t * 2.9 + s.ph) % 3.4) - 1.7, y, center.z + s.z * 0.78);
+        this.rainCloud.setPos(i, center.x + s.x * 0.78 + ((t * 2.9 + s.ph) % 3.4) - 1.7, y, center.z + s.z * 0.78);
       }
+      this.rainCloud.commit(t);
       for (let i = 0; i < this.splashRings.length; i++) {
         const s = this.seeds[i];
         const cyc = (t * 2.1 + s.ph) % 1.0;
@@ -710,70 +928,68 @@ export class FxSystem {
       }
     }
 
-    this.snowGroup.visible = !indoor && weather === "snow";
-    if (this.snowGroup.visible) {
-      for (let i = 0; i < this.snowFlakes.length; i++) {
+    this.snowCloud.points.visible = !indoor && weather === "snow";
+    if (this.snowCloud.points.visible) {
+      for (let i = 0; i < 700; i++) {
         const s = this.seeds[i];
         const depth = 0.55 + (i % 5) * 0.24;
         const y = 12 - ((t * (1.15 + depth * 0.5) * s.sp + s.y) % 12);
         const dx = Math.sin(t * 0.85 + s.ph) * 1.5 + t * 0.22 * depth;
         const dz = Math.cos(t * 0.7 + s.ph) * 1.15;
-        this.snowFlakes[i].position.set(center.x + s.x * 0.78 + dx, center.y + y, center.z + s.z * 0.78 + dz);
-        this.snowFlakes[i].scale.setScalar(s.scale * depth * 1.35);
+        this.snowCloud.setPos(i, center.x + s.x * 0.78 + dx, center.y + y, center.z + s.z * 0.78 + dz);
       }
+      this.snowCloud.commit(t);
     }
 
     this.petalGroup.visible = !indoor && (weather === "petals" || weather === "leaves");
     if (this.petalGroup.visible) {
       const isLeaves = weather === "leaves";
-      for (let i = 0; i < this.petals.length; i++) {
+      const cloud = isLeaves ? this.leafCloud : this.petalCloud;
+      this.petalCloud.points.visible = !isLeaves;
+      this.leafCloud.points.visible = isLeaves;
+      const speed = isLeaves ? 1.1 : 0.85;
+      for (let i = 0; i < 100; i++) {
         const s = this.seeds[i];
-        const m = this.petals[i];
-        (m.material as THREE.MeshBasicMaterial).color.setHex(
-          isLeaves ? m.userData.leafColor : m.userData.petalColor
-        );
-        const y = 10.5 - ((t * (isLeaves ? 1.1 : 0.85) * s.sp + s.y) % 10.5);
-        m.position.set(
+        const y = 10.5 - ((t * speed * s.sp + s.y) % 10.5);
+        cloud.setPos(
+          i,
           center.x + s.x * 0.65 + Math.sin(t * 1.5 + s.ph) * 1.6,
           center.y + y,
           center.z + s.z * 0.65 + Math.cos(t * 1.1 + s.ph) * 1.2
         );
-        m.rotation.set(t * 1.8 + s.ph, t * 2.4 + s.ph, Math.sin(t * 3 + s.ph));
-        m.scale.setScalar(isLeaves ? 1.55 * s.scale : s.scale);
       }
+      cloud.commit(t);
     }
 
     // Motes visible in indoor rooms, sunrise, golden, or dusk (fireflies!)
-    this.moteGroup.visible = indoor || light === "golden" || light === "sunrise" || light === "dusk";
-    if (this.moteGroup.visible) {
-      for (let i = 0; i < this.motes.length; i++) {
+    this.moteCloud.points.visible = indoor || light === "golden" || light === "sunrise" || light === "dusk";
+    if (this.moteCloud.points.visible) {
+      for (let i = 0; i < 150; i++) {
         const s = this.seeds[i];
-        const m = this.motes[i];
-        m.position.set(
+        this.moteCloud.setPos(
+          i,
           center.x + s.x * 0.42 + Math.sin(t * 0.45 + s.ph) * 0.9,
           center.y + 0.8 + (s.y % 5.0) + Math.cos(t * 0.55 + s.ph) * 0.35,
           center.z + s.z * 0.42
         );
-        const pulse = 0.45 + 0.55 * Math.sin(t * 2.2 + s.ph);
-        (m.material as THREE.MeshBasicMaterial).opacity = (indoor ? 0.55 : 0.72) * pulse;
-        (m.material as THREE.MeshBasicMaterial).color.setHex(light === "dusk" ? 0xd9ff7a : 0xffe49c);
       }
+      this.moteCloud.setTint(!indoor && light === "dusk" ? 0xd9ff7a : 0xffffff);
+      this.moteCloud.commit(t);
     }
 
-    this.sparkleGroup.visible = climaxGlow;
+    this.sparkleCloud.points.visible = climaxGlow;
     if (climaxGlow) {
-      for (let i = 0; i < this.sparkles.length; i++) {
+      for (let i = 0; i < 64; i++) {
         const s = this.seeds[i];
-        const m = this.sparkles[i];
         const cyc = (t * 0.85 * s.sp + s.ph) % 3.8;
-        m.position.set(
+        this.sparkleCloud.setPos(
+          i,
           center.x + Math.cos(s.ph + t * 0.5) * (0.9 + cyc * 0.45),
           center.y + 0.4 + cyc * 1.15,
           center.z + Math.sin(s.ph + t * 0.5) * (0.9 + cyc * 0.45)
         );
-        m.rotation.set(t * 2, t * 2.6, 0);
-        m.scale.setScalar((1 - cyc / 3.8) * 1.25);
       }
+      this.sparkleCloud.commit(t);
     }
 
     this.birdGroup.visible = !indoor && light !== "storm";

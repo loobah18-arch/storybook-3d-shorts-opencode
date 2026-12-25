@@ -12,6 +12,33 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
+// Deterministic 3D value-noise fBm used for coherent vertex displacement and ridge sculpting.
+function noise3(x: number, y: number, z: number): number {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+  const h = (a: number, b: number, c: number) => {
+    const n = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
+    return n - Math.floor(n);
+  };
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  const x00 = mix(h(xi, yi, zi), h(xi + 1, yi, zi), u);
+  const x10 = mix(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), u);
+  const x01 = mix(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u);
+  const x11 = mix(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u);
+  return mix(mix(x00, x10, v), mix(x01, x11, v), w);
+}
+
+export function fbm3(x: number, y: number, z: number, octaves = 3): number {
+  let sum = 0, amp = 0.55, freq = 1;
+  for (let o = 0; o < octaves; o++) {
+    sum += noise3(x * freq, y * freq, z * freq) * amp;
+    freq *= 2.03;
+    amp *= 0.5;
+  }
+  return sum;
+}
+
 export interface TexPair {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;

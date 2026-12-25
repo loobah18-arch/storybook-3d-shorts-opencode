@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { LightId, WeatherId, WorldId } from "./types";
-import { TextureLibrary, addInkOutline, mulberry32 } from "./textures";
+import { TextureLibrary, addInkOutline, fbm3, mulberry32 } from "./textures";
 import { LightPreset, createReflectiveWater } from "./environment";
 import {
   AnimatedFoliage,
+  GrassInstance,
   LampNode,
   makeBarrel,
   makeBench,
@@ -12,26 +13,27 @@ import {
   makeCrate,
   makeFernCluster,
   makeFlowerBox,
-  makeGrassCluster,
+  makeInstancedGrassField,
   makeLampPost,
   makeMarketStall,
   makePineTree,
   makeRowboat,
   makeSignPost,
+  makeSplitRailFence,
 } from "./props_fx";
 
 
 function makeRidgeSilhouette(z: number, color: number, seed: number, height: number, offsetX = 0): THREE.Mesh {
-  const rng = mulberry32(seed);
   const shape = new THREE.Shape();
   shape.moveTo(-110, -4);
   let h = height * 0.42;
-  for (let x = -110; x <= 110; x += 4.2) {
-    const peakWave = Math.abs(Math.sin(x * 0.052 + seed * 0.7)) * 0.62;
-    const jag = Math.abs(Math.sin(x * 0.19 + seed)) * 0.26 + (rng() - 0.5) * 0.18;
-    const target = height * (0.34 + peakWave * 0.62 + jag * 0.32);
-    h = h * 0.55 + target * 0.45;
-    shape.lineTo(x + offsetX, Math.max(height * 0.2, h));
+  for (let x = -110; x <= 110; x += 2.8) {
+    // fBm-displaced ridgeline: rolling macro peaks + craggy high-frequency noise.
+    const n = fbm3(x * 0.045 + seed * 3.7, seed * 1.9, 0.5, 4);
+    const jag = fbm3(x * 0.17 + seed * 2.3, 4.1, seed, 2);
+    const target = height * (0.2 + n * 0.95) + jag * height * 0.28;
+    h = h * 0.38 + target * 0.62;
+    shape.lineTo(x + offsetX, Math.max(height * 0.16, h));
   }
   shape.lineTo(110 + offsetX, -4);
   shape.closePath();
@@ -471,24 +473,38 @@ function buildBridgeTown(tex: TextureLibrary): WorldHandle {
     pt.position.set(-22 + i * 8.8, 0, -29 - (i % 2) * 3.5);
     root.add(pt);
   }
+  // Instanced lawn foliage: hundreds of wind-bent crossed grass cards in a single draw call.
   const rng = mulberry32(777);
-  for (let i = 0; i < 28; i++) {
+  const lawnTints = [0xffffff, 0xe6f2c4, 0xd6e8ae, 0xf4e8c2];
+  const lawnGrass: GrassInstance[] = [];
+  for (let i = 0; i < 820; i++) {
     const side = i % 2 === 0 ? 1 : -1;
-    const gx = (rng() - 0.5) * 32;
-    const gz = side * (16.5 + rng() * 5.2);
-    if (Math.abs(gx) < 3.8 && Math.abs(gz) < 17) continue;
-    root.add(makeGrassCluster(tex, gx, 0, gz, 0.8 + rng() * 0.45, i, sway));
+    const gx = (rng() - 0.5) * 46;
+    const gz = side * (16.2 + rng() * 11.2);
+    if (Math.abs(gx) < 3.9 && Math.abs(gz) < 18.4) continue;
+    lawnGrass.push({
+      x: gx,
+      z: gz,
+      scale: 0.72 + rng() * 0.58,
+      rotY: rng() * Math.PI * 2,
+      tint: lawnTints[i % lawnTints.length],
+    });
   }
+  const grassField = makeInstancedGrassField(tex, lawnGrass);
+  root.add(grassField.mesh);
 
   // Distant rolling hills + church spire silhouette
-  const hillMat = new THREE.MeshLambertMaterial({ color: 0x5c7f5a });
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5c7f5a, roughness: 0.95, metalness: 0 });
   for (let i = 0; i < 5; i++) {
     const hill = new THREE.Mesh(new THREE.SphereGeometry(24, 16, 10), hillMat);
     hill.scale.set(1.6, 0.45 + (i % 2) * 0.15, 1.0);
     hill.position.set(-48 + i * 24, -4, -62 - (i % 2) * 10);
     root.add(hill);
   }
-  const spire = new THREE.Mesh(new THREE.ConeGeometry(1.6, 14, 6), new THREE.MeshLambertMaterial({ color: 0x454e5d }));
+  const spire = new THREE.Mesh(
+    new THREE.ConeGeometry(1.6, 14, 6),
+    new THREE.MeshStandardMaterial({ color: 0x454e5d, roughness: 0.8, metalness: 0.1 })
+  );
   spire.position.set(0.8, 12.5, -40);
   root.add(spire);
   const spireBase = new THREE.Mesh(new THREE.BoxGeometry(3.4, 10, 3.4), stoneMat);
@@ -506,6 +522,7 @@ function buildBridgeTown(tex: TextureLibrary): WorldHandle {
       river.update(t, preset);
       puddle1.update(t, preset);
       puddle2.update(t, preset);
+      grassField.update(t);
       smoke.update(t);
       swingSeat.rotation.x = Math.sin(t * 2.2) * 0.28;
       paperBoats.forEach((pb, i) => {
@@ -600,6 +617,14 @@ function buildForestTrail(tex: TextureLibrary): WorldHandle {
   sign.position.set(-2.4, 0, -5.8);
   root.add(sign);
 
+  // Procedural split-rail fence tracing the winding trail (clear of path and pond).
+  for (const [fz, side] of [[-11, -1], [-6.5, -1], [9.5, -1], [10.5, 1]] as [number, number][]) {
+    const fence = makeSplitRailFence(tex, 4.2);
+    fence.position.set(Math.sin(fz * 0.14) * 1.9 + side * 2.85, 0.02, fz);
+    fence.rotation.y = Math.atan2(Math.cos(fz * 0.14) * 0.266, 1);
+    root.add(fence);
+  }
+
   const lamp = makeLampPost(tex, 3.0, true, lamps);
   lamp.position.set(1.9, 0, -1.6);
   lamp.rotation.y = Math.PI;
@@ -638,15 +663,30 @@ function buildForestTrail(tex: TextureLibrary): WorldHandle {
     root.add(pt);
   }
 
-  // Rich ground flora: grass tufts, ferns, wildflower patches
-  for (let i = 0; i < 42; i++) {
-    const gx = (rng() - 0.5) * 20;
-    const gz = (rng() - 0.5) * 26;
-    if (Math.abs(gx - Math.sin(gz * 0.14) * 1.9) < 1.6) continue;
-    if (gx > 1.4 && gx < 9.4 && gz > -6.2 && gz < 1.2) continue;
-    root.add(makeGrassCluster(tex, gx, 0, gz, 0.8 + rng() * 0.5, i, sway));
-    if (i % 4 === 0) root.add(makeFernCluster(tex, gx + 0.4, 0, gz - 0.3, 0.9));
+  // Rich ground flora: one InstancedMesh for ~1000 swaying grass cards + scattered ferns.
+  const forestTints = [0xffffff, 0xdfefb4, 0xcfe6a2, 0xf0e6b0];
+  const forestGrass: GrassInstance[] = [];
+  let fernCount = 0;
+  for (let i = 0; i < 1350; i++) {
+    const gx = (rng() - 0.5) * 42;
+    const gz = (rng() - 0.5) * 46;
+    if (Math.abs(gx - Math.sin(gz * 0.14) * 1.9) < 1.55) continue;
+    if (gx > 1.0 && gx < 9.8 && gz > -6.8 && gz < 1.8) continue;
+    if (gx > -4.4 && gx < 0 && gz > 0.4 && gz < 2.2) continue;
+    forestGrass.push({
+      x: gx,
+      z: gz,
+      scale: 0.7 + rng() * 0.62,
+      rotY: rng() * Math.PI * 2,
+      tint: forestTints[i % forestTints.length],
+    });
+    if (fernCount < 24 && i % 53 === 0) {
+      root.add(makeFernCluster(tex, gx + 0.4, 0, gz - 0.3, 0.8 + rng() * 0.3));
+      fernCount++;
+    }
   }
+  const grassField = makeInstancedGrassField(tex, forestGrass);
+  root.add(grassField.mesh);
 
   return {
     id: "forest_trail",
@@ -654,6 +694,7 @@ function buildForestTrail(tex: TextureLibrary): WorldHandle {
     indoor: false,
     update(t, light, _weather, preset) {
       pond.update(t, preset);
+      grassField.update(t);
       for (const s of sway) {
         s.node.rotation.z = s.baseRotZ + Math.sin(t * 1.5 + s.phase) * s.amp;
       }
@@ -778,9 +819,22 @@ function buildCozyRoom(tex: TextureLibrary): WorldHandle {
   hearth.add(mantle);
 
   const flameMat = new THREE.MeshBasicMaterial({ color: 0xff9d36 });
+  flameMat.toneMapped = false;
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.72, 7), flameMat);
   flame.position.set(0.62, 0.56, 0);
   hearth.add(flame);
+  const fireGlowMat = new THREE.SpriteMaterial({
+    map: tex.softGlow,
+    color: 0xffa64d,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const fireGlow = new THREE.Sprite(fireGlowMat);
+  fireGlow.position.set(0.82, 0.85, 0);
+  fireGlow.scale.set(3.4, 3.4, 1);
+  hearth.add(fireGlow);
   const fireLight = new THREE.PointLight(0xff9b40, 7.2, 13, 1.6);
   fireLight.position.set(1.25, 1.25, 0);
   hearth.add(fireLight);
@@ -837,14 +891,24 @@ function buildCozyRoom(tex: TextureLibrary): WorldHandle {
     new THREE.MeshStandardMaterial({ color: 0xd99e4c, side: THREE.DoubleSide, roughness: 0.6 })
   );
   shade.position.set(0.6, 4.18, -0.4);
-  const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.14, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xfff0b8 })
-  );
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff0b8 });
+  bulbMat.toneMapped = false;
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), bulbMat);
   bulb.position.set(0.6, 4.02, -0.4);
+  const pendantGlowMat = new THREE.SpriteMaterial({
+    map: tex.softGlow,
+    color: 0xffd999,
+    transparent: true,
+    opacity: 0.48,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const pendantGlow = new THREE.Sprite(pendantGlowMat);
+  pendantGlow.position.set(0.6, 4.02, -0.4);
+  pendantGlow.scale.set(2.2, 2.2, 1);
   const pendantLight = new THREE.PointLight(0xffd28c, 6.2, 16, 1.5);
   pendantLight.position.set(0.6, 3.85, -0.4);
-  root.add(cord, shade, bulb, pendantLight);
+  root.add(cord, shade, bulb, pendantGlow, pendantLight);
 
   // Corner potted leafy plant
   const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.22, 0.56, 10), new THREE.MeshStandardMaterial({ color: 0xb05d3c, roughness: 0.85 }));
@@ -865,6 +929,8 @@ function buildCozyRoom(tex: TextureLibrary): WorldHandle {
       const fl = 0.85 + 0.15 * Math.sin(t * 11.4) + 0.08 * Math.sin(t * 21.1);
       flame.scale.set(0.95 + Math.sin(t * 15) * 0.1, fl, 0.95 + Math.cos(t * 12) * 0.1);
       fireLight.intensity = 6.8 * fl;
+      fireGlowMat.opacity = 0.46 + 0.16 * fl;
+      pendantGlowMat.opacity = 0.42 + 0.05 * Math.sin(t * 2.3);
       // Curtain breeze
       curtains.forEach((c, i) => {
         c.rotation.z = Math.sin(t * 1.1 + i * 2) * 0.035;
@@ -982,26 +1048,36 @@ function buildHarborStreet(tex: TextureLibrary): WorldHandle {
     ring.castShadow = true;
     lh.add(ring);
   }
-  const lanternRoom = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.75, 0.75, 1.3, 10),
-    new THREE.MeshBasicMaterial({ color: 0xffe89e })
-  );
+  const lanternMat = new THREE.MeshBasicMaterial({ color: 0xfff0b5 });
+  lanternMat.toneMapped = false;
+  const lanternRoom = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.3, 10), lanternMat);
   lanternRoom.position.y = 13.0;
   lh.add(lanternRoom);
+  const lanternGlowMat = new THREE.SpriteMaterial({
+    map: tex.softGlow,
+    color: 0xffe2a0,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const lanternGlow = new THREE.Sprite(lanternGlowMat);
+  lanternGlow.position.y = 13.0;
+  lanternGlow.scale.set(10, 10, 1);
+  lh.add(lanternGlow);
   const dome = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.0, 10), lhMatR);
   dome.position.y = 14.15;
   lh.add(dome);
-  const beam = new THREE.Mesh(
-    new THREE.ConeGeometry(2.6, 22, 12, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: 0xffe4a0,
-      transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-  );
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffe4a0,
+    transparent: true,
+    opacity: 0.18,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  beamMat.toneMapped = false;
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(2.6, 22, 12, 1, true), beamMat);
   beam.rotation.z = Math.PI / 2;
   beam.position.x = -11;
   const beamPivot = new THREE.Group();
@@ -1039,8 +1115,18 @@ function buildHarborStreet(tex: TextureLibrary): WorldHandle {
   const snowGroup = new THREE.Group();
   const snMat = new THREE.MeshStandardMaterial({ map: tex.snow.map, bumpMap: tex.snow.bumpMap, bumpScale: 0.05, roughness: 0.65 });
   for (let i = 0; i < 6; i++) {
-    const dr = new THREE.Mesh(new THREE.SphereGeometry(1.8, 10, 7), snMat);
-    dr.scale.set(1.6, 0.22, 2.2);
+    // fBm-displaced lumpy snowdrifts instead of smooth ellipsoids.
+    const dg = new THREE.SphereGeometry(1.8, 18, 10);
+    const dp = dg.attributes.position;
+    for (let v = 0; v < dp.count; v++) {
+      const x = dp.getX(v), y = dp.getY(v), z = dp.getZ(v);
+      const n = fbm3(x * 0.7 + i * 2.3, y * 0.7, z * 0.7 + i, 3);
+      const s = 0.82 + n * 0.34;
+      dp.setXYZ(v, x * s, y * 0.22 * (0.85 + n * 0.3), z * s);
+    }
+    dg.computeVertexNormals();
+    const dr = new THREE.Mesh(dg, snMat);
+    dr.scale.set(1.6, 1, 2.2);
     dr.position.set(-4.2, 0.05, -12 + i * 5.2);
     snowGroup.add(dr);
   }
@@ -1060,6 +1146,7 @@ function buildHarborStreet(tex: TextureLibrary): WorldHandle {
       boat.position.y = -0.78 + Math.sin(t * 1.6) * 0.08;
       boat.rotation.z = Math.sin(t * 1.2) * 0.04;
       beamPivot.rotation.y = t * 0.55;
+      lanternGlowMat.opacity = 0.6 + 0.16 * Math.sin(t * 2.4);
       snowGroup.visible = weather === "snow" || light === "snowy";
       for (const s of sway) s.node.rotation.z = s.baseRotZ + Math.sin(t * 1.6 + s.phase) * s.amp;
       for (const wm of winMats) wm.emissiveIntensity = Math.max(0.4, preset.windowGlow);
