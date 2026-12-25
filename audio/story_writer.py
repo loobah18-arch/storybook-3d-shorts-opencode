@@ -1359,6 +1359,8 @@ def apply_consistency(segs: list[dict], prose: dict, pref_weather: str, cast: di
                     # Receiver already holds the handed item: record the ownership hand-off.
                     handed = props.get(recv) or held_by_actor
                     if handed:
+                        if props.get(actor) == handed:
+                            props.pop(actor, None)
                         s["prop_transfer"] = {"prop": handed, "from": actor, "to": recv}
         s["hero_prop"] = props.get("hero")
         s["partner_prop"] = props.get("partner")
