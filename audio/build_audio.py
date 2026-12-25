@@ -272,27 +272,62 @@ def split_quote_parts(text: str) -> list[dict]:
     return out
 
 
-def quote_role(text: str, qs: int, qe: int, cast: dict, seg_speaker: str) -> str:
-    """Attribute a quoted span using its own sentence only; narration always stays narrator."""
-    # Sentence-local context: never cross a sentence boundary when looking for who is speaking.
+def _local_quote_ctx(text: str, qs: int, qe: int) -> tuple[str, str]:
     before = text[:qs]
-    for cut in re.finditer(r'[.!?]\s+', before):
+    for cut in re.finditer(r"[.!?]\s+", before):
         before = before[cut.end():]
     before = QUOTE_PAT.sub(" ", before).lower()[-80:]
     after = text[qe:qe + 55]
     end = re.search(r"[.!?]", after)
     after = (after[:end.start()] if end else after).lower()
-    if FIRST_PERSON_ATTR.search(before) or FIRST_PERSON_ATTR.search(after):
-        return "hero"
+    return before, after
+
+
+def _attr_dist(before: str, after: str, ident_pat: str, name: str = "", gender: str = "") -> float | None:
+    best = None
+    if name:
+        for m in re.finditer(r"\b" + re.escape(name) + r"\b", before):
+            d = len(before) - m.end()
+            best = d if best is None else min(best, d)
+        for m in re.finditer(r"\b" + re.escape(name) + r"\b", after):
+            best = m.start() if best is None else min(best, m.start())
+    if gender in ("male", "female"):
+        pro = r"(?:he|she)"
+        for m in re.finditer(r"\b" + pro + r"\b(?:\s+[a-z']+){0,3}\s+" + SPEECH_VERB + r"\b", before):
+            d = len(before) - m.end()
+            best = d if best is None else min(best, d)
+        for m in re.finditer(r"\b" + SPEECH_VERB + r"\b\s+" + pro + r"\b", before):
+            d = len(before) - m.end()
+            best = d if best is None else min(best, d)
+        for m in re.finditer(r"\b(?:he|she)\b(?:\s+[a-z']+){0,2}\s+" + SPEECH_VERB + r"\b|\b" + SPEECH_VERB + r"\b\s+(?:he|she)\b", after):
+            best = m.start() if best is None else min(best, m.start())
+    if ident_pat == "hero":
+        # First-person speaker: 'I ... shouted, "..."' or '"..." I said.'
+        verbs_b = list(re.finditer(r"\b" + SPEECH_VERB + r"\b", before))
+        if verbs_b and re.search(r"\bi\b", before[:verbs_b[-1].start()]):
+            d = len(before) - verbs_b[-1].end()
+            best = d if best is None else min(best, d)
+        m = re.search(r"\b(?:i\s+" + SPEECH_VERB + r"|" + SPEECH_VERB + r"\s+i)\b", after)
+        if m:
+            best = m.start() if best is None else min(best, m.start())
+    return best
+
+
+def quote_role(text: str, qs: int, qe: int, cast: dict, seg_speaker: str) -> str:
+    """Attribute a quoted span using its own sentence only; narration always stays narrator."""
+    before, after = _local_quote_ctx(text, qs, qe)
+    cands: list[tuple[float, str]] = []
+    dh = _attr_dist(before, after, "hero")
+    if dh is not None:
+        cands.append((dh, "hero"))
     for role in ("partner", "third"):
         info = cast.get(role) or {}
-        nm = (info.get("name") or "").strip().lower()
-        if nm and re.search(r"\b" + re.escape(nm) + r"\b", before + " " + after):
-            return role
-        g = (info.get("gender") or "").lower()
-        pro = r"\b(?:he|him|his)\b" if g == "male" else r"\b(?:she|her|hers)\b" if g == "female" else ""
-        if pro and re.search(pro, before + " " + after) and re.search(r"\b" + SPEECH_VERB + r"\b", before + " " + after):
-            return role
+        d = _attr_dist(before, after, role, (info.get("name") or "").strip().lower(), (info.get("gender") or "").lower())
+        if d is not None:
+            cands.append((d, role))
+    if cands:
+        cands.sort(key=lambda x: (x[0], 0 if x[1] != "hero" else 1))
+        return cands[0][1]
     # No sentence-local attribution: trust an explicit beat-level side-character tag, else the narrator.
     if seg_speaker in ("partner", "third"):
         return seg_speaker

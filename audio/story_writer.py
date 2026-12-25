@@ -1479,7 +1479,7 @@ def _detect_speaker(text: str, actor: str, prose: dict, prev_actor: str) -> str:
         return "narrator"
     names = [n.strip().lower() for n in prose["names"]]
     genders = [g.lower() for g in prose["genders"]]
-    verb = r"\b(?:said|says|whispered|asked|laughed|replied|called|muttered|shouted|answered|told|cried|yelled|snapped|added)\b"
+    verb = r"(?:said|asked|whispered|shouted|murmured|replied|called|answered|told|laughed|cried|yelled|snapped|added)"
     for qs, qe, _ in quotes:
         before = text[:qs]
         for cut in re.finditer(r"[.!?]\s+", before):
@@ -1488,17 +1488,37 @@ def _detect_speaker(text: str, actor: str, prose: dict, prev_actor: str) -> str:
         after = text[qe:qe + 55]
         end = re.search(r"[.!?]", after)
         after = (after[:end.start()] if end else after).lower()
-        local = before + " " + after
-        if re.search(r"\b(?:i|i'm|i've)\b", local) and re.search(verb, local):
-            return "narrator"
+        # First-person attribution ('I ... shouted,' / '"..." I said') beats distant side names.
+        verbs_b = list(re.finditer(r"\b" + verb + r"\b", before))
+        hero_d = (len(before) - verbs_b[-1].end()) if verbs_b and re.search(r"\bi\b", before[:verbs_b[-1].start()]) else None
+        m = re.search(r"\b(?:i\s+" + verb + r"|" + verb + r"\s+i)\b", after)
+        if m:
+            hero_d = m.start() if hero_d is None else min(hero_d, m.start())
+        cands: list[tuple[float, str]] = []
+        if hero_d is not None:
+            cands.append((hero_d, "narrator"))
         for role_i, role in ((1, "partner"), (2, "third")):
+            best = None
             nm = names[role_i]
-            if nm and re.search(rf"\b{re.escape(nm)}\b", local):
-                return role
+            if nm:
+                for mm in re.finditer(rf"\b{re.escape(nm)}\b", before):
+                    d = len(before) - mm.end()
+                    best = d if best is None else min(best, d)
+                for mm in re.finditer(rf"\b{re.escape(nm)}\b", after):
+                    best = mm.start() if best is None else min(best, mm.start())
             g = genders[role_i]
-            pro = r"\b(?:he|him|his)\b" if g == "male" else r"\b(?:she|her|hers)\b" if g == "female" else r""
-            if pro and re.search(pro, local) and re.search(verb, local):
-                return role
+            if g in ("male", "female"):
+                pro = r"(?:he|she)"
+                for mm in re.finditer(r"\b" + pro + r"\b(?:\s+[a-z']+){0,3}\s+" + verb + r"\b|\b" + verb + r"\b\s+" + pro + r"\b", before):
+                    d = len(before) - mm.end()
+                    best = d if best is None else min(best, d)
+                for mm in re.finditer(r"\b(?:he|she)\b(?:\s+[a-z']+){0,2}\s+" + verb + r"\b|\b" + verb + r"\b\s+(?:he|she)\b", after):
+                    best = mm.start() if best is None else min(best, mm.start())
+            if best is not None:
+                cands.append((best, role))
+        if cands:
+            cands.sort(key=lambda x: (x[0], 0 if x[1] != "narrator" else 1))
+            return cands[0][1]
     if actor in ("partner", "third"):
         return actor
     return "narrator"
