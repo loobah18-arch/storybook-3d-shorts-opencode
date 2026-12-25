@@ -1491,7 +1491,7 @@ def _detect_speaker(text: str, actor: str, prose: dict, prev_actor: str) -> str:
         # First-person attribution ('I ... shouted,' / '"..." I said') beats distant side names.
         verbs_b = list(re.finditer(r"\b" + verb + r"\b", before))
         hero_d = (len(before) - verbs_b[-1].end()) if verbs_b and re.search(r"\bi\b", before[:verbs_b[-1].start()]) else None
-        m = re.search(r"\b(?:i\s+" + verb + r"|" + verb + r"\s+i)\b", after)
+        m = re.search(r"^\s*,?\s*(?:and\s+)?(?:i\s+" + verb + r"|" + verb + r"\s+i)\b", after)
         if m:
             hero_d = m.start() if hero_d is None else min(hero_d, m.start())
         cands: list[tuple[float, str]] = []

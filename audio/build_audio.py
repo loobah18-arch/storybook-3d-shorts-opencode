@@ -307,7 +307,7 @@ def _attr_dist(before: str, after: str, ident_pat: str, name: str = "", gender: 
         if verbs_b and re.search(r"\bi\b", before[:verbs_b[-1].start()]):
             d = len(before) - verbs_b[-1].end()
             best = d if best is None else min(best, d)
-        m = re.search(r"\b(?:i\s+" + SPEECH_VERB + r"|" + SPEECH_VERB + r"\s+i)\b", after)
+        m = re.search(r"^\s*,?\s*(?:and\s+)?(?:i\s+" + SPEECH_VERB + r"|" + SPEECH_VERB + r"\s+i)\b", after)
         if m:
             best = m.start() if best is None else min(best, m.start())
     return best
