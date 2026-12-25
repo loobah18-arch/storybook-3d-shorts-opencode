@@ -255,7 +255,7 @@ def seg_voice_plan(story: dict, seg: dict):
 
 
 QUOTE_PAT = re.compile(r'"[^"]{1,400}"|“[^”]{1,400}”')
-SPEECH_VERB = r"(?:said|asked|whispered|shouted|murmured|replied|called|answered|told|laughed|cried|yelled|snapped|added)"
+SPEECH_VERB = r"(?:said|asked|whispered|shouted|murmured|replied|called|answered|told|laughed|cried|yelled|snapped|added|saying|muttered|breathed)"
 FIRST_PERSON_ATTR = re.compile(r"\bi\s+" + SPEECH_VERB + r"\b")
 
 
@@ -276,21 +276,23 @@ def _local_quote_ctx(text: str, qs: int, qe: int) -> tuple[str, str]:
     before = text[:qs]
     for cut in re.finditer(r"[.!?]\s+", before):
         before = before[cut.end():]
-    before = QUOTE_PAT.sub(" ", before).lower()[-80:]
+    before = QUOTE_PAT.sub(" ", before).lower()[-220:]
     after = text[qe:qe + 55]
     end = re.search(r"[.!?]", after)
     after = (after[:end.start()] if end else after).lower()
     return before, after
 
 
-def _attr_dist(before: str, after: str, ident_pat: str, name: str = "", gender: str = "") -> float | None:
+def _attr_dist(before: str, after: str, ident_pat: str, name: str = "", gender: str = "", others: list[str] | None = None) -> float | None:
     best = None
     if name:
         for m in re.finditer(r"\b" + re.escape(name) + r"\b", before):
             d = len(before) - m.end()
-            best = d if best is None else min(best, d)
+            if d <= 30:
+                best = d if best is None else min(best, d)
         for m in re.finditer(r"\b" + re.escape(name) + r"\b", after):
-            best = m.start() if best is None else min(best, m.start())
+            if m.start() <= 30:
+                best = m.start() if best is None else min(best, m.start())
     if gender in ("male", "female"):
         pro = "he" if gender == "male" else "she"
         for m in re.finditer(r"\b" + pro + r"\b(?:\s+[a-z']+){0,3}\s+" + SPEECH_VERB + r"\b", before):
@@ -302,10 +304,16 @@ def _attr_dist(before: str, after: str, ident_pat: str, name: str = "", gender: 
         for m in re.finditer(r"(?:\b" + pro + r"\b(?:\s+[a-z']+){0,2}\s+" + SPEECH_VERB + r"\b|\b" + SPEECH_VERB + r"\b\s+" + pro + r"\b)(?=\s*[,.;:!?]|\s*$)", after):
             best = m.start() if best is None else min(best, m.start())
     if ident_pat == "hero":
-        # First-person speaker: 'I shouted, "..."' or '"..." I said.'
-        for m in re.finditer(r"(?:\bi\b(?:\s+[a-z']+){0,3}\s+" + SPEECH_VERB + r"\b|\b" + SPEECH_VERB + r"\b\s+i\b)", before):
-            d = len(before) - m.end()
-            best = d if best is None else min(best, d)
+        # First-person speaker: 'I ... shouted, "..."' or '"..." I said.'
+        verbs_b = list(re.finditer(r"\b" + SPEECH_VERB + r"\b", before))
+        if verbs_b:
+            vb = verbs_b[-1]
+            subjs = list(re.finditer(r"\bi\b", before[:vb.start()]))
+            alt = "|".join(re.escape(x) for x in (others or []) if x)
+            other_subj = r"\b(?:he|she" + (("|" + alt) if alt else "") + r")\b"
+            if subjs and not re.search(other_subj, before[subjs[-1].end():vb.start()]):
+                d = len(before) - vb.end()
+                best = d if best is None else min(best, d)
         m = re.search(r"^\s*,?\s*(?:and\s+)?(?:i\s+" + SPEECH_VERB + r"|" + SPEECH_VERB + r"\s+i)\b(?=\s*[,.;:!?]|\s*$)", after)
         if m:
             best = m.start() if best is None else min(best, m.start())
@@ -316,7 +324,8 @@ def quote_role(text: str, qs: int, qe: int, cast: dict, seg_speaker: str) -> str
     """Attribute a quoted span using its own sentence only; narration always stays narrator."""
     before, after = _local_quote_ctx(text, qs, qe)
     cands: list[tuple[float, str]] = []
-    dh = _attr_dist(before, after, "hero")
+    side_names = [str((cast.get(r) or {}).get("name") or "").strip().lower() for r in ("partner", "third")]
+    dh = _attr_dist(before, after, "hero", others=side_names)
     if dh is not None:
         cands.append((dh, "hero"))
     for role in ("partner", "third"):
@@ -327,8 +336,8 @@ def quote_role(text: str, qs: int, qe: int, cast: dict, seg_speaker: str) -> str
     if cands:
         cands.sort(key=lambda x: (x[0], 0 if x[1] != "hero" else 1))
         return cands[0][1]
-    # No sentence-local attribution: trust an explicit beat-level side-character tag, else the narrator.
-    if seg_speaker in ("partner", "third"):
+    # No sentence-local attribution: trust a beat-level side tag only when the sentence has a speech verb.
+    if seg_speaker in ("partner", "third") and re.search(r"\b" + SPEECH_VERB + r"\b", before + " " + after):
         return seg_speaker
     return "hero"
 
