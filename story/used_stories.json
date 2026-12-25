@@ -8,7 +8,8 @@
     "20261225_tulip_bridge_promise",
     "20261225_red_umbrella_dawn",
     "20261225_river_letter_dawn",
-    "20261225_red_umbrella_promise"
+    "20261225_red_umbrella_promise",
+    "20261225_rainy_key_day"
   ],
   "used_titles": [
     "Snowbound Bread Bond",
@@ -19,7 +20,8 @@
     "Tulip Bridge Promise",
     "Red Umbrella Dawn",
     "River Letter Dawn",
-    "Red Umbrella Promise"
+    "Red Umbrella Promise",
+    "Rainy Key Day"
   ],
   "used_names": [
     "Alex",
@@ -38,7 +40,9 @@
     "Leo",
     "Ivy",
     "Cal",
-    "Grant"
+    "Grant",
+    "Pablo",
+    "Caleb"
   ],
   "used_archetypes": [
     "bridge_bell",
@@ -49,7 +53,8 @@
     "baker_bread",
     "gift_in_fog",
     "paper_boat_promise",
-    "tea_and_fireplace"
+    "tea_and_fireplace",
+    "snowy_key"
   ],
   "runs": [
     {
@@ -122,6 +127,14 @@
       "title": "Red Umbrella Promise",
       "archetype": "tea_and_fireplace",
       "prop_focus": "umbrella",
+      "source": "groq:openai/gpt-oss-120b"
+    },
+    {
+      "date": "2026-12-25T19:20:06.944666Z",
+      "id": "20261225_rainy_key_day",
+      "title": "Rainy Key Day",
+      "archetype": "snowy_key",
+      "prop_focus": "letter",
       "source": "groq:openai/gpt-oss-120b"
     }
   ]
