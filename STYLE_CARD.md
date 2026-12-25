@@ -13,7 +13,8 @@
 - **Automation Rules:**
   - Zero PC / zero phone rendering — 100% GitHub Actions CPU.
   - Zero fallback stories — if Groq fails all 6 attempts, skip cleanly.
-  - POV lock: first-person past tense narration only; never address the viewer as "you" outside quoted dialogue.
+  - POV lock: first-person narration only; never address the viewer as "you" outside quoted dialogue.
+  - Story voice: modern conversational spoken English — a real friend telling it out loud (contractions, short punchy sentences, natural spoken openers, named side-character dialogue), never literary narration. Each run prescribes a fresh cast from an unused-name pool so generation never stalls on reused names.
   - 7-beat arc with chronological time-of-day progression; sunrise/water/sky beats always exterior.
   - Shot grammar: 2–4 s average sub-shots (~40–60/story) with 9 presets, eased transitions, automated camera-subject occlusion hiding, safe margins ≥10% side / ≥12% top, caption clear band.
   - Hard QA gates: `script_qa`, `framing_and_occlusion_qa`, `continuity_qa`, `caption_qa`, `audio_qa`.

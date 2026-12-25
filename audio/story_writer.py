@@ -338,35 +338,77 @@ def extract_json_object(raw: str) -> dict:
     return json.loads(s[i0 : i1 + 1])
 
 
-def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str, pref_weather: str, prop_desc: str, seed_hint: str) -> tuple[str, str]:
+FRESH_FEMALE_NAMES = [
+    "Talia", "Maya", "Priya", "Rosa", "Dana", "Chloe", "Zara", "Aisha", "Carmen",
+    "Gina", "Hana", "Jade", "Kendra", "Lauren", "Megan", "Naomi", "Paige", "Quinn",
+    "Rina", "Sasha", "Tessa", "Vera", "Willa", "Yara", "Nicole", "Amber", "Brooke",
+]
+FRESH_MALE_NAMES = [
+    "Jesse", "Omar", "Diego", "Marcus", "Theo", "Caleb", "Andre", "Bryce", "Cody",
+    "Devon", "Ethan", "Gavin", "Isaac", "Jonah", "Kyle", "Liam", "Mateo", "Nathan",
+    "Pablo", "Reid", "Sean", "Travis", "Victor", "Wesley", "Zane", "Benji", "Cole",
+]
+
+
+def pick_fresh_cast(history: dict, rng: random.Random) -> list[tuple[str, str]]:
+    """Pick 3 unused cast names so the model never recycles a banned name."""
+    used = {n.strip().lower() for n in history.get("used_names", [])}
+    pool = [(n, "female", "female") for n in FRESH_FEMALE_NAMES if n.lower() not in used]
+    pool += [(n, "male", "male") for n in FRESH_MALE_NAMES if n.lower() not in used]
+    rng.shuffle(pool)
+    hero_gender = rng.choice(["male", "female"])
+    hero = next((x for x in pool if x[1] == hero_gender), pool[0])
+    rest = [x for x in pool if x[0] != hero[0]]
+    partner, third = rest[0], rest[1]
+    return [(hero[0], hero[1]), (partner[0], partner[1]), (third[0], third[1])]
+
+
+def prose_prompts(
+    history: dict,
+    arch_desc: str,
+    shape_desc: str,
+    prop_key: str,
+    pref_weather: str,
+    prop_desc: str,
+    seed_hint: str,
+    cast: list[tuple[str, str]],
+) -> tuple[str, str]:
     banned_titles = history.get("used_titles", [])[-25:]
     banned_names = history.get("used_names", [])[-40:]
+    cast_cue = " | ".join(f"{nm}:{gd}" for nm, gd in cast)
+    hero_name, partner_name, third_name = cast[0][0], cast[1][0], cast[2][0]
     system = (
-        "You are a warm, natural spoken storyteller. Write ONE original, heartfelt 22-beat story in STRICT FIRST-PERSON POV (350-460 words, minimum 300 words, about 2-2.5 minutes spoken) "
-        "in first person, like a real person sitting across the table telling a friend what actually happened — not a synopsis, not an outline, not a prompt.\n"
+        "You are a modern, natural spoken-word storyteller — sound like a real friend telling a wild little story out loud on a voice note or short video, NOT like a narrator reading a book. "
+        "Write ONE original, heartfelt 22-beat story in STRICT FIRST-PERSON POV (360-520 words, minimum 320 words, about 2-2.5 minutes spoken) "
+        "in casual modern American English, like a real person talking across the table about something that actually happened — not a synopsis, not an outline, not a prompt, not literary narration.\n"
         "OUTPUT FORMAT (NO JSON, NO MARKDOWN, NO BULLETS):\n"
         "Line 1: TITLE: <Short 3-5 word title>\n"
-        "Line 2: PREMISE: <One crisp first-person sentence: 'I ...'>\n"
-        "Line 3: CAST: <HeroName>:<male|female> | <PartnerName>:<male|female> | <ThirdName>:<male|female> "
-        "(3 DISTINCT simple human first names like Owen, Mara, Toby — never role labels like CuriousKid or WarmNeighbor)\n"
-        "HeroName is the narrator ('I'). NEVER write 'my friend <HeroName>' or refer to <HeroName> in third person. "
-        "PartnerName and ThirdName are other named people; the narrator still says what I saw, said, felt and did.\n"
-        "Then blank line, then EXACTLY 22 numbered spoken beats (17-25 words each, 2-3 short natural sentences per beat), following this 7-beat arc:\n"
+        "Line 2: PREMISE: <One crisp first-person spoken sentence: 'I ...'>\n"
+        f"Line 3: CAST: {cast_cue}  (copy these EXACT three names and genders exactly as written — do not invent or change any name)\n"
+        f"HeroName is the narrator ('I') = {hero_name}. NEVER write 'my friend {hero_name}' or refer to {hero_name} in third person. "
+        f"{partner_name} and {third_name} are the other named people; the narrator still says what I saw, said, felt and did.\n"
+        "Then blank line, then EXACTLY 22 numbered spoken beats (16-24 words each, 2-3 short natural sentences per beat), following this 7-beat arc:\n"
         "1-3 ordinary daily ritual (morning) | 4-6 bond & small joy (day) | 7-9 friction/mistake (golden hour) | 10-12 hurt & alone (dusk) | "
         "13-15 warm memory (dusk) | 16-19 storm & brave act (storm) | 20-22 resolution (sunrise).\n"
         "1. ...\n...\n22. <quiet warm first-person ending in the sunrise; never address the viewer as 'you'>\n\n"
-        "FIRST PERSON + HUMAN VOICE (critical):\n"
-        "- EVERY beat must be narrated by the main character in first person: outside any quoted speech, every beat MUST contain 'I/me/my/we/us/our'.\n"
-        "- At least 20 of the 22 beats must have 'I' or 'we' actively doing the action. NEVER write a beat that only describes another character or scenery (bad: 'Kira laughed and tossed an umbrella toward me.' good: 'I made Kira laugh and caught the umbrella she tossed me.').\n"
-        "- Quoted speech is the ONLY place another character speaks. Never let prose outside quotation marks follow another character's point of view.\n"
-        "- POV LOCK: stay strictly in first-person past tense. NEVER say 'you', 'your' or 'yourself' in narration (only inside quoted dialogue if needed). Never end by addressing the viewer.\n"
-        "- DIALOGUE: include at least two short quoted lines (double quotes, under 14 words) spoken by PartnerName or ThirdName, attributed by name (e.g. I handed Mara the cup. Mara laughed, \"You always steal the first sip.\"). Never let another character narrate. Keep each beat filmable in one camera setup.\n"
-        "- Tell it mostly in past tense, like a memory you're recounting. Use contractions, varied sentence lengths, small specific human details, and real spoken dialogue when someone talks.\n"
+        "MODERN SPOKEN VOICE (most important — this is read aloud by TTS):\n"
+        "- NO literary narration. It must sound like modern everyday speech, not a storybook being read. No 'behold', 'amidst', 'whilst', 'little did I know', 'in that moment', 'a tapestry of', 'my heart swelled', 'to my utter astonishment', 'as if the universe', 'cascading', 'silhouette', 'ever so', 'naught'.\n"
+        "- Talk like a real person now: start some beats with natural spoken openers ('Look,', 'So,', 'Honestly,', 'Okay, so', 'Here's the thing,', 'And then,', 'I swear,', 'Turns out,', 'The thing is,'). Use contractions everywhere (I'm, didn't, couldn't, she's, that's, I'd). Mix short punchy sentences and fragments ('Total disaster.', 'Not even close.', 'Big mistake.'). Little rhetorical questions answered by me are great ('Was I nervous? Obviously.').\n"
+        "- Keep it moving forward in the moment — conversational past tense with occasional present-tense 'So I'm standing there...' is perfect. No fancy literary descriptions; just what I actually did, said, saw and felt, with small specific human details and little jokes.\n"
         "- Show it, don't label or summarize it. BAD: 'I introduce myself to Mara at the cozy room, a warm hearth crackling beside my teacup.' BAD: 'She tells me her quirk: she carries a small brass bell.' "
-        "GOOD: 'I finally told Mara my name by the hearth, and she laughed because she'd already guessed it from my muddy boots.' "
-        "GOOD: 'Mara pulled a tiny brass bell from her coat pocket. \"My grandma rang this when I got lost,\" she said.'\n"
+        "GOOD: 'So I finally told Mara my name by the hearth, and she laughed because she'd already guessed it from my muddy boots.' "
+        "GOOD: 'Then Mara pulled this tiny brass bell out of her coat. \"My grandma rang this when I got lost,\" she said.'\n"
+        "- DIALOGUE: include at least three short quoted lines (double quotes, under 14 words) spoken by "
+        f"{partner_name} or {third_name}, each attributed by name right next to the speech verb (e.g. {partner_name} laughed, \"You always steal the first sip.\" or \"Relax,\" {third_name} said.). "
+        "Never let another character narrate. Keep each beat filmable in one camera setup.\n"
         "- NEVER use outline or prompt words: 'introduce myself', 'my partner', 'her quirk', 'main prop', 'signature weather', 'premise', 'act arc', 'this story'. "
         "No preachy moral or 'dear friend, remember...' ending, no purple prose, no clichés.\n\n"
+        "FIRST PERSON + POV LOCK (critical, checked by an automatic gate):\n"
+        "- EVERY beat must be narrated by the main character in first person: outside any quoted speech, every single beat MUST contain 'I/me/my/we/us/our'.\n"
+        "- At least 20 of the 22 beats must have 'I' or 'we' actively doing the action. NEVER write a beat that only describes another character or scenery (bad: 'Kira laughed and tossed an umbrella toward me.' good: 'I made Kira laugh and caught the umbrella she tossed me.').\n"
+        "- Quoted speech is the ONLY place another character speaks. Never let prose outside quotation marks follow another character's point of view.\n"
+        "- NEVER say 'you', 'your' or 'yourself' in narration (only inside quoted dialogue if another character says it). Never end by addressing the viewer.\n"
+        "- Use ONLY the three cast names above and no other named people. Never put the hero's name in narration (except saying 'I'm {hero_name}').\n\n"
         "ONLY USE PLACES & OBJECTS OUR 4 REUSABLE 3D WORLDS CAN FILM:\n"
         "1) Bridge town: chain bridge, wooden planks, river below, stone tower archway & balcony, cottage window, park swing, cobblestone square\n"
         "2) Forest trail: pine & oak trees, dirt trail, forest pond, mossy log seat, wooden footbridge\n"
@@ -377,11 +419,11 @@ def prose_prompts(history: dict, arch_desc: str, shape_desc: str, prop_key: str,
         "Avoid numerals/digits in narration (spell numbers as words).\n"
         "FORBIDDEN: hospital, doctor, classroom, car, truck, bus, train, plane, phone, laptop, office, mall, timer.\n"
         "FILMABLE BEATS (critical): each numbered beat must be ONE concrete moment in ONE of our 4 worlds, naming the place or continuing in the current place, with a clear character doing a visible action and using only listed props. Do NOT mention a place or weather only as a simile (bad: 'like a lighthouse', 'like sunrise over the harbor'); do NOT use abstract ideas or places we cannot film in one scene.\n"
-        "STYLE: Short natural American English. Contractions welcome. Real heart, small jokes, specific little details. Zero poetic purple prose. "
-        "Tell it through visible, filmable details — a note tucked in a coat, a mark on a wooden sign, a hand held out, a joke played with a prop — rather than explaining feelings."
+        "STYLE: Short natural modern spoken American English. Contractions everywhere. Real heart, small jokes, specific little details, zero literary narration, zero purple prose."
     )
     hint = f"\nExtra hint: {seed_hint}\n" if seed_hint else ""
-    user = f"""Write a completely fresh 22-beat first-person story told out loud by 'me', visiting at least 2 or 3 of our 4 worlds naturally:
+    user = f"""Write a completely fresh 22-beat modern spoken first-person story told out loud by 'me', visiting at least 2 or 3 of our 4 worlds naturally:
+- REQUIRED CAST (copy exactly): {cast_cue} — hero/narrator = {hero_name}, partner = {partner_name}, third = {third_name}. Do NOT use any other names, and do NOT use banned names.
 - The people in my life (reveal them through real moments and talk — never paste these descriptions word for word): {arch_desc} (plus one warm neighbor or kid)
 - The emotional shape (guide only — NEVER write these labels): {shape_desc}
 - Main visual prop: {prop_key} ({prop_desc})
@@ -1872,6 +1914,8 @@ def main():
     models = discover_groq_models(api_key)
     avail_archs = [a for a in ARCHETYPES if a[0] not in set(history.get("used_archetypes", []))] or list(ARCHETYPES)
     chosen, source, last_err = None, "", ""
+    cast = pick_fresh_cast(history, rng)
+    cast_cue = " | ".join(f"{nm}:{gd}" for nm, gd in cast)
 
     for attempt in range(8):
         model = models[attempt % len(models)]
@@ -1879,10 +1923,10 @@ def main():
         shape_desc = rng.choice(STORY_SHAPES)
         prop_key, pref_weather, prop_desc = rng.choice(PROP_FOCUSES)
         try:
-            print(f"[Groq Step 1] {attempt + 1}/8 model={model} arch={arch_key} prop={prop_key}")
-            sp1, up1 = prose_prompts(history, arch_desc, shape_desc, prop_key, pref_weather, prop_desc, args.seed_hint.strip())
+            print(f"[Groq Step 1] {attempt + 1}/8 model={model} arch={arch_key} prop={prop_key} cast={cast_cue}")
+            sp1, up1 = prose_prompts(history, arch_desc, shape_desc, prop_key, pref_weather, prop_desc, args.seed_hint.strip(), cast)
             if last_err:
-                up1 += f"\n\nFix from previous rejected draft: {last_err}"
+                up1 += f"\n\nYour previous draft was rejected for: {last_err}\nKeep the EXACT cast ({cast_cue}), exactly 22 numbered beats of 16-24 words each (2-3 short sentences per beat), modern casual spoken voice, 'I/we' doing the action in every beat outside quotes, at least three named side-character quotes, and NO 'you' in narration."
             raw = call_groq(api_key, model, sp1, up1, json_mode=False, temp=0.85, max_tokens=6000)
             prose, err = parse_prose(raw)
             if not prose:
